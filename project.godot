@@ -1,9 +1,13 @@
 ; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+
 config_version=5
 
 [application]
 
-config/name="Naval IO"
+config/name="Low-Poly Warfare"
+config/description="Low-poly MW3-style multiplayer FPS. Team Deathmatch, Free-for-all and Domination with bots or online friends (ENet host/join, UPnP)."
 run/main_scene="res://main.tscn"
 config/features=PackedStringArray("4.2", "GL Compatibility")
 
@@ -16,11 +20,13 @@ window/stretch/aspect="expand"
 
 [physics]
 
-common/physics_ticks_per_second=30
+common/physics_ticks_per_second=60
+3d/default_gravity=22.0
 
 [rendering]
 
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 textures/canvas_textures/default_texture_filter=1
-environment/defaults/default_clear_color=Color(0.02, 0.17, 0.33, 1)
+environment/defaults/default_clear_color=Color(0.09, 0.11, 0.13, 1)
+anti_aliasing/quality/msaa_3d=1

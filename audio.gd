@@ -131,7 +131,7 @@ func _load_wav(path: String) -> AudioStreamWAV:
 	if f == null:
 		return null
 	var head := f.get_buffer(12)
-	if head.size() < 12 or String(head.subarray(0, 3).get_string_from_ascii()) != "RIFF" or String(head.subarray(8, 11).get_string_from_ascii()) != "WAVE":
+	if head.size() < 12 or String(head.slice(0, 4).get_string_from_ascii()) != "RIFF" or String(head.slice(8, 12).get_string_from_ascii()) != "WAVE":
 		return null
 	var channels := 2
 	var rate := 44100
@@ -141,7 +141,7 @@ func _load_wav(path: String) -> AudioStreamWAV:
 		var chunk_head := f.get_buffer(8)
 		if chunk_head.size() < 8:
 			break
-		var cid := String(chunk_head.subarray(0, 3).get_string_from_ascii())
+		var cid := String(chunk_head.slice(0, 4).get_string_from_ascii())
 		var csize := chunk_head.decode_u32(4)
 		if cid == "fmt ":
 			var fmt := f.get_buffer(mini(csize, 16))
@@ -198,12 +198,12 @@ func _process(_delta: float) -> void:
 	var available := playback.get_frames_available()
 	if available <= 0:
 		return
-	var samples := PackedFloat32Array()
+	var samples := PackedVector2Array()
 	samples.resize(available)
 	var s := 0.0
 	for i in range(available):
 		s = _mix_one_sample(1.0 / mix_rate)
-		samples[i] = clampf(s, -1.0, 1.0)
+		samples[i] = Vector2(clampf(s, -1.0, 1.0), 0.0)
 	playback.push_buffer(samples)
 
 func _noise() -> float:

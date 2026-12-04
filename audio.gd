@@ -16,6 +16,7 @@ var rng := RandomNumberGenerator.new()
 func init() -> void:
 	rng.seed = 1337
 	_build_all()
+	_load_baked()
 	amb_player = AudioStreamPlayer.new()
 	amb_player.bus = "Master"
 	add_child(amb_player)
@@ -23,6 +24,31 @@ func init() -> void:
 	music_player.bus = "Master"
 	add_child(music_player)
 	apply_volumes()
+
+func _load_baked() -> void:
+	for name in ["hit", "headshot", "kill", "die", "hurt", "reload", "bounce", "pin", "knife", "streak", "uav", "flag", "click", "open", "back", "amb", "amb_industrial", "amb_rubble", "music_0", "music_1"]:
+		var path: String = "res://assets/audio/%s.wav" % name
+		if ResourceLoader.exists(path):
+			var s: AudioStreamWAV = load(path)
+			if name.begins_with("amb") or name.begins_with("music"):
+				s.loop_mode = AudioStreamWAV.LOOP_FORWARD
+				s.loop_begin = 0
+				s.loop_end = s.data.size() / 4
+			streams[name] = s
+	for k in 6:
+		for pre in ["shot", "shot_far"]:
+			var p2: String = "res://assets/audio/%s_%d.wav" % [pre, k]
+			if ResourceLoader.exists(p2):
+				streams["%s_%d" % [pre, k]] = load(p2)
+	for k in 3:
+		for pre in ["ricochet", "step", "step_run"]:
+			var p3: String = "res://assets/audio/%s_%d.wav" % [pre, k]
+			if ResourceLoader.exists(p3):
+				streams["%s_%d" % [pre, k]] = load(p3)
+	for k in 2:
+		var p4: String = "res://assets/audio/boom_%d.wav" % k
+		if ResourceLoader.exists(p4):
+			streams["boom_%d" % k] = load(p4)
 
 func apply_volumes() -> void:
 	var master := float(Settings.getv("vol_master"))
@@ -289,7 +315,10 @@ func shot(kind: int, pos: Vector3, parent: Node, distant: bool = false) -> void:
 		_p3("shot_%d" % kind, pos, 1.2 * _v(), rng.randf_range(0.94, 1.06), parent)
 
 func explosion(pos: Vector3, parent: Node) -> void:
-	_p3("boom", pos, 1.6 * _v(), rng.randf_range(0.9, 1.05), parent)
+	if streams.has("boom_0"):
+		_p3("boom_%d" % (rng.randi() % 2), pos, 1.6 * _v(), rng.randf_range(0.9, 1.05), parent)
+	else:
+		_p3("boom", pos, 1.6 * _v(), rng.randf_range(0.9, 1.05), parent)
 
 func hit(hs: bool) -> void:
 	_p2(streams.get("headshot") if hs else streams.get("hit"), 0.8 * _v(), 1.0)
@@ -311,7 +340,7 @@ func step(run: bool) -> void:
 	_p2(streams.get(key), 0.45 * _v(), rng.randf_range(0.85, 1.15))
 
 func ricochet(pos: Vector3, parent: Node) -> void:
-	_p3("ricochet", pos, 0.75 * _v(), rng.randf_range(0.85, 1.2), parent)
+	_p3("ricochet_%d" % (rng.randi() % 3), pos, 0.75 * _v(), rng.randf_range(0.85, 1.2), parent)
 
 func bounce(pos: Vector3, parent: Node) -> void:
 	_p3("bounce", pos, 0.7 * _v(), rng.randf_range(0.9, 1.1), parent)
@@ -331,8 +360,12 @@ func uav_ping() -> void:
 func flag() -> void:
 	_p2(streams.get("flag"), 0.8 * _v(), 1.0)
 
-func amb(on: bool) -> void:
+func amb(on: bool, track: String = "amb") -> void:
 	if on and not _amb_on:
+		var s: AudioStream = streams.get(track, streams.get("amb"))
+		if s == null:
+			return
+		amb_player.stream = s
 		amb_player.volume_db = linear_to_db(0.35 * _v())
 		amb_player.play()
 		_amb_on = true
@@ -342,6 +375,10 @@ func amb(on: bool) -> void:
 
 func music_menu(on: bool) -> void:
 	if on and not _music_on:
+		var s: AudioStream = streams.get("music_0", streams.get("music"))
+		if s == null:
+			return
+		music_player.stream = s
 		music_player.volume_db = linear_to_db(0.4 * _v())
 		music_player.play()
 		_music_on = true

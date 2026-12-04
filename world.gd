@@ -20,6 +20,8 @@ var flag_cloths: Array = []    # MeshInstance3D recolored by owner
 var rng := RandomNumberGenerator.new()
 var sun: DirectionalLight3D
 var mat_cache: Dictionary = {}
+var terrain_noise := FastNoiseLite.new()
+var ground_tex := "sand"
 
 const CONTAINER_COLS := [
 	Color(0.62, 0.24, 0.18), Color(0.20, 0.38, 0.48), Color(0.55, 0.48, 0.28),
@@ -44,6 +46,10 @@ func build(seedv: int, map_id: String, mode_id: String) -> void:
 	var mdef: Dictionary = Data.MAPS[map_id]
 	size = float(mdef["size"])
 	pal = mdef["pal"]
+	ground_tex = str(mdef.get("ground_tex", "sand"))
+	terrain_noise.seed = seedv
+	terrain_noise.frequency = 0.012
+	terrain_noise.fractal_octaves = 4
 	clear_map()
 	_sky()
 	_ground_and_roads()
@@ -77,6 +83,40 @@ func _mat(c: Color, rough: float = 0.95) -> StandardMaterial3D:
 	m.metallic_specular = 0.35
 	mat_cache[key] = m
 	return m
+
+func _tex_mat(tex: String, tint: Color = Color.WHITE, rough: float = 1.0, uv: float = 0.3) -> StandardMaterial3D:
+	var key := "T%s|%s|%.2f|%.2f" % [tex, tint.to_html(), rough, uv]
+	if mat_cache.has(key):
+		return mat_cache[key]
+	var m := StandardMaterial3D.new()
+	var ap := "res://assets/textures/%s_albedo.png" % tex
+	if ResourceLoader.exists(ap):
+		m.albedo_texture = load(ap)
+		var np := "res://assets/textures/%s_normal.png" % tex
+		if ResourceLoader.exists(np):
+			m.normal_enabled = true
+			m.normal_texture = load(np)
+		var rp := "res://assets/textures/%s_rough.png" % tex
+		if ResourceLoader.exists(rp):
+			m.roughness_texture = load(rp)
+		m.roughness = 1.0
+		m.uv1_triplanar = true
+		m.uv1_scale = Vector3(uv, uv, uv)
+		m.normal_scale = 0.7
+	else:
+		m.albedo_color = tint if tint != Color.WHITE else Color(0.5, 0.5, 0.5)
+	m.albedo_color = tint
+	m.roughness = rough
+	m.metallic_specular = 0.35
+	mat_cache[key] = m
+	return m
+
+func _terrain_h(x: float, z: float) -> float:
+	var r := Vector2(x, z).length()
+	var f := clampf((r - size * 0.53) / (size * 0.45), 0.0, 1.0)
+	f = f * f * (3.0 - 2.0 * f)
+	var n := 0.5 + 0.5 * terrain_noise.get_noise_2d(x, z)
+	return f * (2.0 + 5.5 * n)
 
 func _box(parent: Node3D, s: Vector3, pos: Vector3, m: Material, rot_y: float = 0.0, shadow: bool = true) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
@@ -127,7 +167,6 @@ func _sky() -> void:
 	env.fog_light_color = pal["fog"]
 	env.fog_density = 0.0028
 	env.fog_sky_affect = 0.15
-	env.fog_aerial_perspective = 0.25
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -147,9 +186,9 @@ func apply_quality() -> void:
 		sun.shadow_enabled = bool(Settings.getv("shadows"))
 
 func _ground_and_roads() -> void:
-	var gm := _mat(pal["ground"])
+	var gm := _tex_mat(ground_tex, Color.WHITE, 0.96, 0.22)
 	_box_solid(Vector3(size * 2.2, 1.0, size * 2.2), Vector3(0, -0.5, 0), gm)
-	var rm := _mat(pal["road"])
+	var rm := _tex_mat("asphalt", Color.WHITE, 0.95, 0.5)
 	_box_solid(Vector3(size * 2.0, 0.07, 11.0), Vector3(0, 0.035, 0), rm)
 	_box_solid(Vector3(11.0, 0.07, size * 2.0), Vector3(0, 0.035, 0), rm)
 	# cross streets
@@ -158,6 +197,108 @@ func _ground_and_roads() -> void:
 	_box_solid(Vector3(size * 2.0, 0.07, 8.0), Vector3(0, 0.035, -off), rm)
 	_box_solid(Vector3(8.0, 0.07, size * 2.0), Vector3(off, 0.035, 0), rm)
 	_box_solid(Vector3(8.0, 0.07, size * 2.0), Vector3(-off, 0.035, 0), rm)
+	_terrain_ring()
+	_scatter_detail()
+
+func _terrain_ring() -> void:
+	var seg := 48
+	var rings := 12
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in rings + 1:
+		var f := float(i) / float(rings)
+		var rr := lerpf(size * 0.52, size * 1.05, f)
+		for j in seg:
+			var a := TAU * float(j) / float(seg)
+			var x := cos(a) * rr
+			var z := sin(a) * rr
+			st.set_normal(Vector3(0, 1, 0))
+			st.set_uv(Vector2(f * 8.0, float(j) / float(seg) * 30.0))
+			st.add_vertex(Vector3(x, _terrain_h(x, z), z))
+	for i in rings:
+		for j in seg:
+			var j2 := (j + 1) % seg
+			var a := i * seg + j
+			var b := i * seg + j2
+			var c := (i + 1) * seg + j
+			var d := (i + 1) * seg + j2
+			st.add_index(a)
+			st.add_index(c)
+			st.add_index(b)
+			st.add_index(b)
+			st.add_index(c)
+			st.add_index(d)
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	var tm := _tex_mat(ground_tex, Color.WHITE, 0.97, 0.22)
+	tm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = tm
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+
+func _scatter_detail() -> void:
+	# low-poly rocks between blocks (one MultiMesh draw call)
+	var rocks := MultiMesh.new()
+	rocks.transform_format = MultiMesh.TRANSFORM_3D
+	var rmesh := SphereMesh.new()
+	rmesh.radius = 0.4
+	rmesh.height = 0.8
+	rmesh.radial_segments = 6
+	rmesh.rings = 3
+	rocks.mesh = rmesh
+	rocks.instance_count = 80
+	for i in 80:
+		var a := rng.randf() * TAU
+		var r := size * rng.randf_range(0.06, 0.47)
+		var p := Vector3(cos(a) * r, 0, sin(a) * r)
+		var s := rng.randf_range(0.3, 1.1)
+		rocks.set_instance_transform(i, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s * 0.7, s)), p + Vector3(0, 0.05, 0)))
+	var rmi := MultiMeshInstance3D.new()
+	rmi.multimesh = rocks
+	rmi.material_override = _tex_mat("rock", Color.WHITE, 0.92, 0.8)
+	rmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(rmi)
+	if ground_tex == "asphalt":
+		return
+	# dry grass tufts: crossed quads, alpha-scissor
+	var tufts := MultiMesh.new()
+	tufts.transform_format = MultiMesh.TRANSFORM_3D
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for quad_x in [-0.35, 0.0, 0.35]:
+		var w := 0.5
+		var h := 0.55
+		var rot: float = deg_to_rad(60.0) * (float(quad_x) + 1.0)
+		var dir := Vector2(cos(rot), sin(rot))
+		var c := [Vector3(-dir.x * w * 0.5, 0, -dir.y * w * 0.5), Vector3(dir.x * w * 0.5, 0, dir.y * w * 0.5)]
+		var quad := [c[0], c[1], c[1] + Vector3(0, h, 0), c[0] + Vector3(0, h, 0)]
+		var uvs := [Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0)]
+		for k in [0, 1, 2, 0, 2, 3]:
+			st.set_uv(uvs[k])
+			st.set_normal(Vector3(0, 1, 0))
+			st.add_vertex(quad[k])
+	var tuft_mesh := st.commit()
+	tufts.mesh = tuft_mesh
+	tufts.instance_count = 220
+	for i in 220:
+		var a := rng.randf() * TAU
+		var r := size * rng.randf_range(0.05, 0.48)
+		var p := Vector3(cos(a) * r, 0.0, sin(a) * r)
+		var s := rng.randf_range(0.6, 1.4)
+		tufts.set_instance_transform(i, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s, s)), p))
+	var tmi := MultiMeshInstance3D.new()
+	tmi.multimesh = tufts
+	var gm := StandardMaterial3D.new()
+	var gp := "res://assets/textures/grass_albedo.png"
+	if ResourceLoader.exists(gp):
+		gm.albedo_texture = load(gp)
+		gm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+		gm.alpha_scissor_threshold = 0.55
+		gm.cull_mode = BaseMaterial3D.CULL_DISABLED
+		gm.roughness = 1.0
+	tmi.material_override = gm
+	tmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(tmi)
 
 func _perimeter() -> void:
 	var wm := _mat(pal["trim"])
@@ -192,8 +333,8 @@ func _building(cx: float, cz: float, cell: float) -> void:
 	var d := cell * rng.randf_range(0.58, 0.82)
 	var floors := rng.randi_range(1, 3)
 	var h := float(floors) * 3.6
-	var col: Color = pal["bld_a"] if rng.randf() > 0.5 else pal["bld_b"]
-	var bm := _mat(col)
+	var use_brick := rng.randf() < 0.35
+	var bm := _tex_mat("brick" if use_brick else "concrete", Color.WHITE, 0.92, 0.3)
 	var tm := _mat(pal["trim"])
 	var win := _mat(Color(0.25, 0.32, 0.38), 0.35)
 	var px := cx + rng.randf_range(-2, 2)
@@ -221,7 +362,8 @@ func _containers(cx: float, cz: float, cell: float) -> void:
 		var oz := rng.randf_range(-cell * 0.34, cell * 0.34)
 		var rot := 0.0 if rng.randf() > 0.4 else 1.5708
 		var col: Color = CONTAINER_COLS[rng.randi() % CONTAINER_COLS.size()]
-		var m := _mat(col, 0.8)
+		var texs := ["painted_metal", "painted_metal_blue", "painted_metal_green"]
+		var m := _tex_mat(texs[rng.randi() % texs.size()], Color.WHITE, 0.75, 0.4)
 		var lvl := 0
 		if rng.randf() < 0.35:
 			lvl = 1
@@ -235,7 +377,7 @@ func _containers(cx: float, cz: float, cell: float) -> void:
 		map_boxes.append([pos.x, pos.z, s.x, s.z])
 
 func _bunker(cx: float, cz: float, cell: float) -> void:
-	var m := _mat(pal["bld_b"])
+	var m := _tex_mat("concrete", Color.WHITE, 0.9, 0.35)
 	var tm := _mat(pal["trim"])
 	var w := cell * 0.72
 	var d := cell * 0.72
@@ -258,8 +400,8 @@ func _bunker(cx: float, cz: float, cell: float) -> void:
 		_box_solid(Vector3(s, s, s), Vector3(cx + rng.randf_range(-w * 0.3, w * 0.3), s * 0.5, cz + rng.randf_range(-d * 0.3, d * 0.3)), tm)
 
 func _rubble(cx: float, cz: float, cell: float) -> void:
-	var m := _mat(pal["bld_b"])
-	var m2 := _mat(pal["prop"])
+	var m := _tex_mat("concrete", Color.WHITE, 0.9, 0.4)
+	var m2 := _tex_mat("rock", Color.WHITE, 0.92, 0.5)
 	var n := rng.randi_range(4, 8)
 	for i in n:
 		var s := Vector3(rng.randf_range(0.6, 2.6), rng.randf_range(0.4, 1.6), rng.randf_range(0.6, 2.6))
@@ -273,7 +415,7 @@ func _open_props(cx: float, cz: float, cell: float) -> void:
 		var pos := Vector3(cx + rng.randf_range(-cell * 0.4, cell * 0.4), 0, cz + rng.randf_range(-cell * 0.4, cell * 0.4))
 		if kind == 0:
 			var s := rng.randf_range(0.9, 1.6)
-			_box_solid(Vector3(s, s, s), pos + Vector3(0, s * 0.5, 0), _mat(pal["prop"]), rng.randf_range(0, 1.5))
+			_box_solid(Vector3(s, s, s), pos + Vector3(0, s * 0.5, 0), _tex_mat("wood", Color.WHITE, 0.85, 0.8), rng.randf_range(0, 1.5))
 		elif kind == 1:
 			_barrel(pos)
 		else:
@@ -293,7 +435,7 @@ func _streets_props() -> void:
 			_sandbags(Vector3(x, 0, z), rng.randf_range(0, 3.14))
 		else:
 			var s := rng.randf_range(0.8, 1.5)
-			_box_solid(Vector3(s, s, s), Vector3(x, s * 0.5, z), _mat(pal["prop"]), rng.randf_range(0, 1.5))
+			_box_solid(Vector3(s, s, s), Vector3(x, s * 0.5, z), _tex_mat("wood", Color.WHITE, 0.85, 0.8), rng.randf_range(0, 1.5))
 
 func _barrel(pos: Vector3) -> void:
 	var mi := MeshInstance3D.new()
@@ -302,8 +444,7 @@ func _barrel(pos: Vector3) -> void:
 	mesh.bottom_radius = 0.42
 	mesh.height = 1.1
 	mi.mesh = mesh
-	var col: Color = pal["prop"] if rng.randf() > 0.3 else Color(0.55, 0.38, 0.16)
-	mi.material_override = _mat(col, 0.7)
+	mi.material_override = _tex_mat("rust_metal", Color.WHITE, 0.7, 1.0)
 	mi.position = pos + Vector3(0, 0.55, 0)
 	add_child(mi)
 	var body := StaticBody3D.new()
@@ -316,7 +457,7 @@ func _barrel(pos: Vector3) -> void:
 	mi.add_child(body)
 
 func _sandbags(pos: Vector3, rot: float) -> void:
-	var m := _mat(Color(0.58, 0.52, 0.38))
+	var m := _tex_mat("sand", Color(0.75, 0.7, 0.6), 0.95, 1.2)
 	var len := rng.randf_range(2.5, 4.5)
 	_box_solid(Vector3(len, 0.85, 0.8), pos + Vector3(0, 0.42, 0), m, rot)
 	_box_solid(Vector3(len * 0.8, 0.5, 0.7), pos + Vector3(0, 1.1, 0), m, rot)

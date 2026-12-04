@@ -182,14 +182,24 @@ func host_game() -> void:
 	multiplayer.multiplayer_peer = peer
 	online = true
 	is_host = true
-	var res := Net.upnp()
+	_run_upnp_async()
+	_start_match(str(Settings.getv("map")), str(Settings.getv("mode")))
+
+func _run_upnp_async() -> void:
+	var t := Thread.new()
+	t.start(func():
+		var res: Array = Net.upnp()
+		call_deferred("_upnp_done", res))
+
+func _upnp_done(res: Array) -> void:
+	if not online or not is_host:
+		return
 	if res[0]:
 		host_public_ip = str(res[1])
 		ui.status_label.text = "LOBBY OPEN  -  your public IP: %s  (port %d)" % [host_public_ip, Net.PORT]
 	else:
 		host_public_ip = ""
 		ui.status_label.text = "LOBBY OPEN on LAN (%s)  -  UPnP failed: %s. Join by LAN IP or forward port %d/UDP." % [Net.local_addresses(), res[2], Net.PORT]
-	_start_match(str(Settings.getv("map")), str(Settings.getv("mode")))
 
 func join_game_str(addr: String) -> void:
 	if addr.is_empty():
@@ -259,7 +269,7 @@ func _start_match(m: String, md: String) -> void:
 	world.build(match_seed, map_id, mode_id)
 	state = ST_PLAY
 	sfx.music_menu(false)
-	sfx.amb(true)
+	sfx.amb(true, amb_track_for_map())
 	ui.hud_show()
 	ui.set_dead(false)
 	local_stats = {"kills": 0, "deaths": 0, "best": 0, "caps": 0, "xp": 0}
@@ -767,6 +777,13 @@ func net_state(a: Array) -> void:
 	elif not is_host:
 		if soldiers.has(pid) and is_instance_valid(soldiers[pid]):
 			soldiers[pid].net_apply_state(a)
+
+func amb_track_for_map() -> String:
+	if map_id == "yard":
+		return "amb_industrial"
+	if map_id == "rubble":
+		return "amb_rubble"
+	return "amb"
 
 func _send_states() -> void:
 	if not online:
@@ -1291,7 +1308,7 @@ func net_init(a: Array) -> void:
 	world.build(match_seed, map_id, mode_id)
 	state = ST_PLAY
 	sfx.music_menu(false)
-	sfx.amb(true)
+	sfx.amb(true, amb_track_for_map())
 	ui.hud_show()
 	ui.set_dead(false)
 	var roster: Array = a[6]

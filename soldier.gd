@@ -68,6 +68,7 @@ var ai_tick := 0.0
 var ai_goal := Vector3.ZERO
 var ai_goal_t := 0.0
 var ai_strafe := 0.0
+var ai_gren_cd := 4.0
 var ai_strafe_t := 0.0
 var ai_burst := 0
 var ai_pause := 0.0
@@ -177,6 +178,26 @@ func _mat(key: String, c: Color, rough: float = 0.9, metal: float = 0.0) -> Stan
 	m.albedo_color = c
 	m.roughness = rough
 	m.metallic = metal
+	_mats[k] = m
+	return m
+
+func _tmat(key: String, tex: String, tint: Color, rough: float = 0.95, uv: float = 3.0) -> StandardMaterial3D:
+	var k := "T%s_%s_%s_%.2f" % [key, tex, tint.to_html(), uv]
+	if _mats.has(k):
+		return _mats[k]
+	var m := StandardMaterial3D.new()
+	var ap := "res://assets/textures/%s_albedo.png" % tex
+	if ResourceLoader.exists(ap):
+		m.albedo_texture = load(ap)
+		var np := "res://assets/textures/%s_normal.png" % tex
+		if ResourceLoader.exists(np):
+			m.normal_enabled = true
+			m.normal_texture = load(np)
+			m.normal_scale = 0.5
+		m.uv1_triplanar = true
+		m.uv1_scale = Vector3(uv, uv, uv)
+	m.albedo_color = tint
+	m.roughness = rough
 	_mats[k] = m
 	return m
 
@@ -329,9 +350,10 @@ func _build_model() -> void:
 	model.position.y = -0.85
 	add_child(model)
 	var skin := _mat("skin", Color(0.60, 0.48, 0.38), 0.9)
-	var cloth := _mat("cloth", Color(0.22, 0.24, 0.22), 0.95)
-	var cloth2 := _mat("cloth2", Color(0.18, 0.20, 0.19), 0.95)
-	var vestc := _mat("vest", _team_color().darkened(0.25), 0.9)
+	var tc := _team_color()
+	var cloth := _tmat("cloth", "camo", Color(0.55, 0.58, 0.5).lerp(tc, 0.35), 0.95, 4.0)
+	var cloth2 := _tmat("cloth2", "camo", Color(0.42, 0.45, 0.40).lerp(tc, 0.25), 0.95, 5.0)
+	var vestc := _tmat("vest", "camo", tc.darkened(0.15), 0.9, 6.0)
 	var bootm := _mat("boot", Color(0.10, 0.10, 0.11), 0.8)
 	var gunm := _mat("gun", Color(0.16, 0.17, 0.18), 0.45, 0.75)
 
@@ -633,9 +655,11 @@ func die() -> void:
 	collision_layer = 0
 	collision_mask = 1
 	dead_t = 0.001
+	ads = 0.0
 	if is_local():
 		main.sfx.die()
 		main.ui.set_dead(true)
+		main.ui.set_scope(false)
 
 func start_ai() -> void:
 	ai_goal = main.world.random_nav(rng)
@@ -1061,6 +1085,14 @@ func _bot_physics(delta: float) -> void:
 		if ai_strafe_t <= 0.0:
 			ai_strafe_t = rng.randf_range(0.5, 1.4)
 			ai_strafe = float(rng.randi_range(-1, 1))
+		ai_gren_cd -= delta
+		if ai_gren_cd <= 0.0 and grenades > 0 and dist > 8.0 and dist < 26.0 and rng.randf() < 0.3:
+			ai_gren_cd = rng.randf_range(7.0, 14.0)
+			grenades -= 1
+			if is_local():
+				main.sfx.pin()
+			var dirg := (tgt_pos + Vector3(0, 0.4, 0) - eye_pos()).normalized()
+			main.spawn_grenade(pid, eye_pos(), dirg, 11.5)
 		var pref := 18.0
 		match cur_wid:
 			"shot":
@@ -1095,10 +1127,20 @@ func _bot_physics(delta: float) -> void:
 			ai_goal_t = rng.randf_range(6.0, 14.0)
 			var half: float = main.world.size * 0.5
 			if main.mode_id == "dom":
-				var fl: Array = main.flag_targets()
-				if fl.size() > 0 and rng.randf() < 0.8:
-					var fi := absi(pid) % fl.size()
-					ai_goal = fl[fi] + Vector3(rng.randf_range(-5, 5), 0, rng.randf_range(-5, 5))
+				var best_f := -1
+				var best_d := 1e9
+				for fi in main.world.flag_defs.size():
+					var own: int = int(main.flag_owners[fi])
+					if own == team:
+						continue
+					var fp: Vector3 = main.world.flag_defs[fi]
+					var dd: float = Vector2(fp.x - global_position.x, fp.z - global_position.z).length()
+					if dd < best_d:
+						best_d = dd
+						best_f = fi
+				if best_f >= 0 and rng.randf() < 0.85:
+					var fp2: Vector3 = main.world.flag_defs[best_f]
+					ai_goal = fp2 + Vector3(rng.randf_range(-4, 4), 0, rng.randf_range(-4, 4))
 			elif main.mode_teams:
 				if rng.randf() < 0.7:
 					var sx := 1.0 if team == 0 else -1.0

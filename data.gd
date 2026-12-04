@@ -67,7 +67,7 @@ const MODE_ORDER := ["tdm", "ffa", "dom"]
 
 const MAPS := {
 	"outpost": {
-		"name": "DUST OUTPOST", "desc": "Sun-baked desert compound - long sightlines.", "size": 210.0, "blocks": 6,
+		"name": "DUST OUTPOST", "desc": "Sun-baked desert compound - long sightlines.", "ground_tex": "sand", "size": 210.0, "blocks": 6,
 		"pal": {
 			"ground": Color(0.76, 0.66, 0.47), "road": Color(0.55, 0.47, 0.33),
 			"bld_a": Color(0.82, 0.72, 0.54), "bld_b": Color(0.66, 0.55, 0.39),
@@ -78,7 +78,7 @@ const MAPS := {
 		},
 	},
 	"yard": {
-		"name": "CONTAINER YARD", "desc": "Tight industrial yard - close-quarters fights.", "size": 190.0, "blocks": 5,
+		"name": "CONTAINER YARD", "desc": "Tight industrial yard - close-quarters fights.", "ground_tex": "asphalt", "size": 190.0, "blocks": 5,
 		"pal": {
 			"ground": Color(0.42, 0.44, 0.46), "road": Color(0.30, 0.31, 0.33),
 			"bld_a": Color(0.52, 0.54, 0.56), "bld_b": Color(0.40, 0.42, 0.45),
@@ -89,7 +89,7 @@ const MAPS := {
 		},
 	},
 	"rubble": {
-		"name": "RUBBLE DISTRICT", "desc": "Bombed-out city blocks - vertical cover everywhere.", "size": 230.0, "blocks": 7,
+		"name": "RUBBLE DISTRICT", "desc": "Bombed-out city blocks - vertical cover everywhere.", "ground_tex": "rock", "size": 230.0, "blocks": 7,
 		"pal": {
 			"ground": Color(0.47, 0.45, 0.42), "road": Color(0.33, 0.32, 0.31),
 			"bld_a": Color(0.58, 0.55, 0.50), "bld_b": Color(0.44, 0.42, 0.40),

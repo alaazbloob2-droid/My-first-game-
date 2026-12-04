@@ -142,30 +142,32 @@ func _build_menu() -> void:
 	t2.position = Vector2(0, -14)
 	logo.add_child(t1)
 	logo.add_child(t2)
-	# left navigation rail (always visible, one page at a time on the right)
+	# left column: nav rail on top, career dossier below - one anchored
+	# container so they can never overlap at any window size
+	var left_col := VBoxContainer.new()
+	left_col.anchor_bottom = 1.0
+	left_col.offset_left = 48
+	left_col.offset_right = 348
+	left_col.offset_top = 150
+	left_col.offset_bottom = -44
+	left_col.add_theme_constant_override("separation", 14)
+	menu.add_child(left_col)
 	var rail := PanelContainer.new()
 	_panel_style(rail, Color(0.04, 0.05, 0.06, 0.86))
-	rail.position = Vector2(48, 150)
-	rail.custom_minimum_size = Vector2(300, 0)
-	menu.add_child(rail)
+	rail.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	left_col.add_child(rail)
 	btn_col = VBoxContainer.new()
-	btn_col.add_theme_constant_override("separation", 6)
+	btn_col.add_theme_constant_override("separation", 4)
 	rail.add_child(btn_col)
 	for item in NAV_ITEMS:
 		var b := _nav_btn(item)
 		btn_col.add_child(b)
 		nav_btns[item] = b
-	# career dossier bottom-left, under the rail
+	# career dossier fills the rest of the left column
 	career_card = PanelContainer.new()
 	_panel_style(career_card)
-	career_card.anchor_top = 1.0
-	career_card.anchor_bottom = 1.0
-	career_card.anchor_right = 0.0
-	career_card.offset_left = 48
-	career_card.offset_right = 348
-	career_card.offset_top = -300
-	career_card.offset_bottom = -44
-	menu.add_child(career_card)
+	career_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left_col.add_child(career_card)
 	# page header + single content panel (right side, never stacked)
 	menu_title = _lbl("", 34, Color.WHITE)
 	menu_title.position = Vector2(408, 44)
@@ -179,7 +181,7 @@ func _build_menu() -> void:
 	status_label.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	status_label.offset_left = 408
 	status_label.offset_top = -66
-	status_label.offset_right = 1400
+	status_label.offset_right = -48
 	status_label.offset_bottom = -40
 	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	menu.add_child(status_label)
@@ -189,7 +191,7 @@ func _nav_btn(text: String) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	b.custom_minimum_size = Vector2(272, 46)
+	b.custom_minimum_size = Vector2(270, 42)
 	b.focus_mode = Control.FOCUS_NONE
 	b.add_theme_font_size_override("font_size", 19)
 	b.add_theme_color_override("font_color", Color(0.85, 0.86, 0.88))
@@ -1033,8 +1035,18 @@ func _on_draw() -> void:
 		var dmax := 0.0
 		for corner in [Vector2.ZERO, Vector2(vp.x, 0), Vector2(0, vp.y), vp]:
 			dmax = maxf(dmax, (corner - c2).length())
-		var black := Color(0.012, 0.012, 0.014)
-		draw_layer.draw_arc(c2, (r + dmax) * 0.5, 0.0, TAU, 96, black, (dmax - r) * 0.5 + 6.0)
+		var black := Color(0.012, 0.012, 0.014, 1.0)
+		var seg := 48
+		var ro := dmax * 1.05
+		var pts_in: Array = []
+		var pts_out: Array = []
+		for i in seg + 1:
+			var a := TAU * float(i) / float(seg)
+			pts_in.append(c2 + Vector2(cos(a), sin(a)) * r)
+			pts_out.append(c2 + Vector2(cos(a), sin(a)) * ro)
+		for i in seg:
+			var quad: PackedVector2Array = [pts_in[i], pts_out[i], pts_out[i + 1], pts_in[i + 1]]
+			draw_layer.draw_polygon(quad, PackedColorArray([black, black, black, black]))
 		draw_layer.draw_circle(c2, r, Color(0.03, 0.045, 0.04, 0.05))
 		draw_layer.draw_arc(c2, r - 1.0, 0.0, TAU, 72, Color(0.02, 0.02, 0.02, 0.9), 5.0)
 		draw_layer.draw_arc(c2, r * 0.965, 0.0, TAU, 72, Color(0.02, 0.02, 0.02, 0.45), 10.0)

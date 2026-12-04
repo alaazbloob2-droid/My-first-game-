@@ -46,23 +46,33 @@ render_mode cull_disabled;
 uniform float u_night = 0.0;
 uniform sampler2D u_facade : source_color, filter_linear_mipmap, repeat_enable;
 varying vec3 v_obj;
+varying vec3 v_wpos;
 varying vec4 v_col;
 varying vec4 v_cust;
 void vertex() {
 	v_obj = VERTEX;
 	v_col = COLOR;
 	v_cust = INSTANCE_CUSTOM;
+	v_wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 float whash(vec2 p) {
 	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
 }
 void fragment() {
 	vec3 n = normalize(NORMAL);
+	float bseed = whash(floor(v_wpos.xz / 5.0));
+	float bhue = whash(floor(v_wpos.xz / 5.0) + 17.3);
 	vec3 base = v_col.rgb;
+	base *= 0.8 + 0.45 * bseed;
+	base = mix(base, base.gbr, step(0.78, bhue) * 0.35);
 	float side = 1.0 - abs(n.y);
 	float win = 0.0;
 	float lit = 0.0;
 	float wall_u = abs(n.x) > abs(n.z) ? v_obj.z : v_obj.x;
+	float world_h = 0.0;
+	if (v_cust.z > 0.5) {
+		world_h = (v_obj.y + 0.5) * max(v_cust.y, 1.0);
+	}
 	if (side > 0.5 && v_cust.z > 0.5) {
 		float w = max(v_cust.x, 1.0);
 		float h = max(v_cust.y, 1.0);
@@ -70,20 +80,27 @@ void fragment() {
 		float u = wall_u;
 		float span = abs(n.x) > abs(n.z) ? d : w;
 		float fy = (v_obj.y + 0.5) * h / 3.4;
-		float fu = (u + 0.5) * span / 3.2;
-		vec2 cell = floor(vec2(fu, fy));
-		vec2 f = fract(vec2(fu, fy));
+		float fu = (u + 0.5) * span / (3.2 + floor(bseed * 2.0) * 0.8);
+		vec2 cell = floor(vec2(fu + bseed * 3.0, fy));
+		vec2 f = fract(vec2(fu + bseed * 3.0, fy));
 		float mask = step(0.2, f.x) * step(f.x, 0.8) * step(0.3, f.y) * step(f.y, 0.85);
+		float ground = 1.0 - smoothstep(3.6, 4.4, world_h);
+		mask *= 1.0 - ground * step(0.25, fract(fu * 0.5 + bseed));
 		win = mask;
-		float seed = whash(cell + v_col.rg * 31.0);
-		lit = step(0.55, seed);
+		float seed = whash(cell + floor(v_wpos.xz / 5.0) * 13.7);
+		lit = step(0.45 + 0.3 * bhue, seed);
 	}
-	vec3 wall_tex = texture(u_facade, vec2(wall_u, v_obj.y) * 0.22).rgb;
+	vec3 wall_tex = texture(u_facade, vec2(wall_u, v_obj.y) * 0.22 + bseed * 0.37).rgb;
 	base *= mix(vec3(1.0), wall_tex * 1.75, 0.45);
+	float trim = 1.0 - smoothstep(0.8, 0.2, abs(world_h - max(v_cust.y, 1.0) + 0.6)) * 0.25;
+	float shop = (1.0 - smoothstep(3.4, 4.2, world_h)) * step(0.5, side) * step(0.5, v_cust.z);
+	base = mix(base, base * vec3(0.75, 0.72, 0.7) * 1.15, shop * 0.7);
 	vec3 col = mix(base, base * 0.55, win * (1.0 - u_night));
 	col = mix(col, base * 0.5, win * u_night * (1.0 - lit));
+	col *= mix(1.0, trim, step(0.5, side));
 	ALBEDO = col;
 	EMISSION = vec3(1.0, 0.85, 0.55) * win * lit * u_night * 1.4;
+	EMISSION += vec3(0.9, 0.75, 0.45) * shop * u_night * 0.55 * step(0.35, bseed);
 	ROUGHNESS = 0.9;
 }
 """
@@ -94,7 +111,7 @@ render_mode cull_disabled;
 uniform float u_night = 0.0;
 void fragment() {
 	ALBEDO = vec3(0.2, 0.2, 0.22);
-	EMISSION = vec3(1.0, 0.9, 0.6) * u_night * 3.0;
+	EMISSION = vec3(1.0, 0.9, 0.6) * u_night * 4.2;
 	ROUGHNESS = 0.6;
 }
 """
@@ -110,7 +127,7 @@ void vertex() {
 void fragment() {
 	float d = length(v_uv - vec2(0.5));
 	float a = clamp(1.0 - d * 2.0, 0.0, 1.0);
-	a = a * a * u_night * 0.5;
+	a = a * a * u_night * 0.7;
 	ALBEDO = vec3(1.0, 0.85, 0.55) * a;
 }
 """
@@ -777,6 +794,7 @@ func _build_buildings() -> void:
 		mesa_mi.position = Vector3(mx, h4 * 0.5 - 4.0, mz)
 		add_child(mesa_mi)
 	_commit_boxes(towers, true)
+	_build_roof_props()
 	_commit_boxes(houses, false)
 	_commit_boxes(warehouses, false)
 	var roof_mesh := BoxMesh.new()
@@ -805,6 +823,45 @@ func _build_buildings() -> void:
 	roof_mat.roughness = 1.0
 	rmi.material_override = roof_mat
 	add_child(rmi)
+
+func _build_roof_props() -> void:
+	if buildings.is_empty():
+		return
+	var prop_mesh := BoxMesh.new()
+	prop_mesh.size = Vector3(1, 1, 1)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = prop_mesh
+	var count := 0
+	for b in buildings:
+		if float(b["h"]) >= 8.0:
+			count += 3
+	mm.instance_count = maxi(count, 1)
+	var idx := 0
+	for b in buildings:
+		var bh := float(b["h"])
+		if bh < 8.0:
+			continue
+		var x1 := float(b["x1"]) + 2.0
+		var z1 := float(b["z1"]) + 2.0
+		var x2 := float(b["x2"]) - 2.0
+		var z2 := float(b["z2"]) - 2.0
+		var n := 3
+		for k in range(n):
+			var pw := rng.randf_range(1.5, 4.0)
+			var ph := rng.randf_range(1.0, 2.6)
+			var pd := rng.randf_range(1.5, 4.0)
+			var px := rng.randf_range(x1, maxf(x1, x2 - pw))
+			var pz := rng.randf_range(z1, maxf(z1, z2 - pd))
+			mm.set_instance_transform(idx, Transform3D(Basis().scaled(Vector3(pw, ph, pd)), Vector3(px, bh + ph * 0.5, pz)))
+			idx += 1
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.52, 0.5, 0.48)
+	mat.roughness = 0.95
+	mmi.material_override = mat
+	add_child(mmi)
 
 func _commit_boxes(items: Array, windows: bool) -> void:
 	if items.is_empty():
@@ -851,6 +908,20 @@ func _build_specials() -> void:
 	garage.material_override = gmat
 	add_child(garage)
 	_register_building(garage_pos.x - 13, garage_pos.z - 9, garage_pos.x + 13, garage_pos.z + 9, 8.0)
+	for gi in range(3):
+		var gl := OmniLight3D.new()
+		var gang := -0.9 + 0.9 * float(gi)
+		gl.position = Vector3(garage_pos.x + gang * 12.0, 5.5, garage_pos.z + 14.0)
+		gl.omni_range = 18.0
+		gl.light_energy = 1.6
+		gl.light_color = Color(1.0, 0.85, 0.6)
+		add_child(gl)
+	var porch := OmniLight3D.new()
+	porch.position = Vector3(garage_pos.x, 6.5, garage_pos.z + 10.5)
+	porch.omni_range = 12.0
+	porch.light_energy = 1.2
+	porch.light_color = Color(1.0, 0.9, 0.7)
+	add_child(porch)
 	var door := MeshInstance3D.new()
 	var dm := BoxMesh.new()
 	dm.size = Vector3(14, 5.5, 0.4)
@@ -1198,18 +1269,18 @@ func update_sun(time_24: float, night: float) -> void:
 	sun.light_energy = day_light * 1.3 + 0.06
 	sun.light_color = Color(1.0, lerpf(1.0, 0.55, warm), lerpf(1.0, 0.3, warm))
 	if night > 0.6:
-		sun.light_energy = 0.1
-		sun.light_color = Color(0.4, 0.5, 0.8)
-	var top := Color(0.25, 0.5, 0.9).lerp(Color(0.02, 0.03, 0.1), night)
-	var horizon := Color(0.75, 0.85, 0.95).lerp(Color(0.05, 0.06, 0.15), night)
-	var sunrise := Color(1.0, 0.5, 0.25).lerp(Color(0.1, 0.08, 0.2), night)
+		sun.light_energy = 0.22
+		sun.light_color = Color(0.52, 0.6, 0.85)
+	var top := Color(0.25, 0.5, 0.9).lerp(Color(0.045, 0.055, 0.14), night)
+	var horizon := Color(0.75, 0.85, 0.95).lerp(Color(0.1, 0.11, 0.2), night)
+	var sunrise := Color(1.0, 0.5, 0.25).lerp(Color(0.12, 0.1, 0.22), night)
 	var sun_low := clampf(1.0 - absf(sin(day_angle)) * 3.0, 0.0, 1.0)
 	horizon = horizon.lerp(sunrise, sun_low * (1.0 - night * 0.5))
 	sky_mat.sky_top_color = top
 	sky_mat.sky_horizon_color = horizon
 	sky_mat.ground_bottom_color = horizon.darkened(0.4)
 	sky_mat.ground_horizon_color = horizon
-	env.ambient_light_energy = lerpf(1.0, 0.35, night)
+	env.ambient_light_energy = lerpf(1.0, 0.58, night)
 	env.fog_light_color = horizon
 
 func set_fog(density: float) -> void:

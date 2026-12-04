@@ -12,7 +12,7 @@ const DEFAULTS := {
 	"graphics_ui_scale": 1.0,
 	"graphics_resolution_scale": 1.0,
 	"audio_master": 0.8,
-	"audio_engine": 0.9,
+	"audio_engine": 0.72,
 	"audio_music": 0.7,
 	"audio_effects": 0.9,
 	"radio": 1,

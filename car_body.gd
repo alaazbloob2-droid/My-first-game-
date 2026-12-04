@@ -145,7 +145,7 @@ func _physics_process(delta: float) -> void:
 		yaw_rate = steer_smooth * along * 0.42 / (absf(along) * 0.28 + 2.2)
 		if handbrake_in and absf(along) > 4.0:
 			yaw_rate *= 1.5
-	yaw += yaw_rate * delta * 2.4
+	yaw -= yaw_rate * delta * 2.4
 	var grip: float = stats["grip"] * surface_grip
 	var lat_damp := 10.0 * grip
 	if handbrake_in:

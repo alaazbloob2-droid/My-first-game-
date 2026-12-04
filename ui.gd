@@ -28,6 +28,8 @@ var time_acc := 0.0
 var fps_smooth := 60.0
 var trans_t := 1.0
 var scene_fade := 1.0
+var VW := 1280.0
+var VH := 720.0
 
 var hud := {
 	"speed": 0.0, "top": 120.0, "gear": 1, "rpm": 0.0, "nitro": 0.0, "nitro_max": 1.0,
@@ -127,6 +129,23 @@ func ui_font() -> Font:
 func _t() -> float:
 	return 1.0 - pow(1.0 - trans_t, 3.0)
 
+func _fit_screen() -> void:
+	var vs := root.get_viewport_rect().size
+	VW = maxf(vs.x, 1280.0)
+	VH = maxf(vs.y, 720.0)
+
+func RX(x: float) -> float:
+	return x + (VW - 1280.0)
+
+func BX(y: float) -> float:
+	return y + (VH - 720.0)
+
+func CX(x: float) -> float:
+	return x + (VW - 1280.0) * 0.5
+
+func CY(y: float) -> float:
+	return y + (VH - 720.0) * 0.5
+
 func _sync_touch() -> void:
 	var steer := 0.0
 	var throttle := 0.0
@@ -210,18 +229,19 @@ func _scrim_left(width: float) -> void:
 	var sw := width / float(strips)
 	for i in range(strips):
 		var a := 0.9 * pow(1.0 - float(i) / float(strips), 1.7)
-		root.draw_rect(Rect2(float(i) * sw, 0, sw + 1, 720), Color(COL_SCIM.r, COL_SCIM.g, COL_SCIM.b, a))
+		root.draw_rect(Rect2(float(i) * sw, 0, sw + 1, VH), Color(COL_SCIM.r, COL_SCIM.g, COL_SCIM.b, a))
 
 func _scrim_bottom(height: float, alpha: float) -> void:
 	var strips := 24
 	var sh := height / float(strips)
 	for i in range(strips):
 		var a := alpha * pow(float(i) / float(strips), 1.4)
-		root.draw_rect(Rect2(0, 720 - height + float(i) * sh, 1280, sh + 1), Color(COL_SCIM.r, COL_SCIM.g, COL_SCIM.b, a))
+		root.draw_rect(Rect2(0, VH - height + float(i) * sh, VW, sh + 1), Color(COL_SCIM.r, COL_SCIM.g, COL_SCIM.b, a))
 
 func _draw_ui() -> void:
 	buttons.clear()
 	sliders.clear()
+	_fit_screen()
 	var t := _t()
 	root.modulate = Color(1, 1, 1, t)
 	match mode:
@@ -248,11 +268,11 @@ func _draw_ui() -> void:
 		var alpha: float = clampf(3.5 - float(toast_d["t"]), 0.0, 1.0)
 		var col: Color = toast_d["color"]
 		col.a = alpha
-		_label_sh(Vector2(340, 118 + i * 36), String(toast_d["text"]), 20, col, HORIZONTAL_ALIGNMENT_CENTER, 600)
+		_label_sh(Vector2(CX(340.0), 118 + i * 36), String(toast_d["text"]), 20, col, HORIZONTAL_ALIGNMENT_CENTER, 600)
 	if Settings.opts.get("show_fps", false):
-		_label(Vector2(10, 712), "%d FPS" % int(fps_smooth), 16, COL_DIM)
+		_label(Vector2(10, BX(712.0)), "%d FPS" % int(fps_smooth), 16, COL_DIM)
 	if scene_fade > 0.001:
-		root.draw_rect(Rect2(0, 0, 1280, 720), Color(0.02, 0.022, 0.028, scene_fade))
+		root.draw_rect(Rect2(0, 0, VW, VH), Color(0.02, 0.022, 0.028, scene_fade))
 
 func _draw_main_menu() -> void:
 	_scrim_left(600)
@@ -268,14 +288,14 @@ func _draw_main_menu() -> void:
 	_menu_item("quit", 64 + ox, 578, "QUIT", COL_DIM, false, 0)
 	var car_name := String(Data.get_car(Settings.current_car_id())["name"])
 	_label(Vector2(66 + ox, 664), "CAR: " + car_name, 15, COL_TEXT)
-	_label(Vector2(66 + ox, 686), "TOP SPEED RECORD: %d KM/H" % int(Settings.get_record("top_speed") * 3.6), 14, COL_DIM)
-	_panel(Rect2(950, 24, 306, 158))
-	_label(Vector2(970, 60), "$%d" % Settings.money(), 28, COL_GOOD)
-	_label(Vector2(970, 92), "LEVEL %d" % Settings.xp_level, 19, COL_GOLD)
-	_bar(Rect2(970, 102, 266, 10), float(Settings.xp_into_level) / float(Settings.xp_needed), COL_GOLD)
+	_label(Vector2(66 + ox, 686), "TOP SPEED RECORD: %d KM/H" % int(Settings.get_record("top_speed")), 14, COL_DIM)
+	_panel(Rect2(RX(950.0), 24, 306, 158))
+	_label(Vector2(RX(970.0), 60), "$%d" % Settings.money(), 28, COL_GOOD)
+	_label(Vector2(RX(970.0), 92), "LEVEL %d" % Settings.xp_level, 19, COL_GOLD)
+	_bar(Rect2(RX(970.0), 102, 266, 10), float(Settings.xp_into_level) / float(Settings.xp_needed), COL_GOLD)
 	var chapter := int(Settings.save_data["story_chapter"])
-	_label(Vector2(970, 136), "STORY: CHAPTER %d / 12" % (chapter + (0 if chapter >= 12 else 1)), 14, COL_DIM)
-	_label(Vector2(970, 160), "SUNSET CITY  1.0", 12, Color(0.45, 0.47, 0.5))
+	_label(Vector2(RX(970.0), 136), "STORY: CHAPTER %d / 12" % (chapter + (0 if chapter >= 12 else 1)), 14, COL_DIM)
+	_label(Vector2(RX(970.0), 160), "SUNSET CITY  1.0", 12, Color(0.45, 0.47, 0.5))
 
 func _mission_row(id: String, kind: String, name: String, info: String, locked: bool, done: bool, y: float, col: Color) -> void:
 	var rect := Rect2(56, y, 668, 58)
@@ -349,7 +369,7 @@ func _draw_missions() -> void:
 				col = COL_BAD
 			_mission_row(String(m["id"]), mission_tab.to_lower(), String(m["name"]), info, locked, Settings.is_done(String(m["id"])), y, col)
 			y += 66
-	_btn("back", Rect2(1130, 24, 126, 44), "BACK", true, COL_DIM)
+	_btn("back", Rect2(RX(1130.0), 24, 126, 44), "BACK", true, COL_DIM)
 
 func _draw_garage() -> void:
 	_scrim_left(430)
@@ -392,7 +412,7 @@ func _draw_garage() -> void:
 		_label(Vector2(300 + ox, y + 30), right, 13, COL_GOLD if is_cur else COL_DIM)
 		buttons.append({"id": "car_sel_%d" % i, "rect": Rect2(48 + ox, y, 340, 46), "enabled": true})
 		y += 52
-	var cx := 900.0
+	var cx := RX(900.0)
 	_panel(Rect2(cx, 100, 356, 580))
 	var stats := Data.tuned_stats(car_id, Settings.get_owned(car_id) if owned else {"upgrades": {}})
 	_label(Vector2(cx + 20, 140), String(car["name"]), 24, COL_TEXT)
@@ -484,7 +504,7 @@ func _draw_garage() -> void:
 			var rect3 := Rect2(460 + i * 74, 496, 66, 60)
 			_btn("rims_%d" % i, rect3, "$%d" % int(r["price"]), true, COL_GOOD if cur5 else COL_ACCENT2, cur5)
 			root.draw_circle(rect3.position + Vector2(33, 22), 13, r["color"])
-	_btn("back", Rect2(1130, 24, 126, 44), "BACK", true, COL_DIM)
+	_btn("back", Rect2(RX(1130.0), 24, 126, 44), "BACK", true, COL_DIM)
 
 func _draw_settings() -> void:
 	_scrim_left(820)
@@ -537,8 +557,8 @@ func _draw_settings() -> void:
 	_btn("show_fps", Rect2(x + 460, y - 4, 110, 36), "FPS: " + ("ON" if bool(Settings.opts["show_fps"]) else "OFF"), true, COL_ACCENT2, bool(Settings.opts["show_fps"]))
 	y += 46
 	_btn("settings_reset", Rect2(x + 240, y, 220, 38), "RESET SAVE DATA", true, COL_BAD)
-	_btn("back", Rect2(1130, 24, 126, 44), "BACK", true, COL_DIM)
-	_label(Vector2(x, 660), "KEYBOARD: WASD / ARROWS DRIVE, SPACE HANDBRAKE, SHIFT NITRO, ESC PAUSE, M MAP", 13, COL_DIM)
+	_btn("back", Rect2(RX(1130.0), 24, 126, 44), "BACK", true, COL_DIM)
+	_label(Vector2(x, BX(660.0)), "KEYBOARD: WASD / ARROWS DRIVE, SPACE HANDBRAKE, SHIFT NITRO, ESC PAUSE, M MAP", 13, COL_DIM)
 
 func _add_slider(key: String, label: String, x: float, y: float, mn: float, mx: float) -> void:
 	_label(Vector2(x, y + 14), label, 16)
@@ -555,7 +575,7 @@ func _add_slider(key: String, label: String, x: float, y: float, mn: float, mx: 
 	sliders.append({"id": key, "rect": track, "min": mn, "max": mx})
 
 func _draw_paused() -> void:
-	root.draw_rect(Rect2(0, 0, 1280, 720), Color(0.01, 0.012, 0.018, 0.5))
+	root.draw_rect(Rect2(0, 0, VW, VH), Color(0.01, 0.012, 0.018, 0.5))
 	var ox := (_t() - 1.0) * 60.0
 	_panel(Rect2(56 + ox, 110, 340, 500))
 	_label(Vector2(76 + ox, 166), "PAUSED", 36, COL_TEXT)
@@ -568,9 +588,9 @@ func _draw_paused() -> void:
 	_label(Vector2(76 + ox, 560), "ESC RESUMES  |  M MAP", 13, COL_DIM)
 
 func _draw_map() -> void:
-	root.draw_rect(Rect2(0, 0, 1280, 720), Color(0.055, 0.065, 0.08, 0.97))
-	_label_sh(Vector2(640, 44), "SUNSET CITY", 28, COL_TEXT, HORIZONTAL_ALIGNMENT_CENTER, 400)
-	var map_rect := Rect2(90, 70, 1100, 600)
+	root.draw_rect(Rect2(0, 0, VW, VH), Color(0.055, 0.065, 0.08, 0.97))
+	_label_sh(Vector2(CX(640.0), 44), "SUNSET CITY", 28, COL_TEXT, HORIZONTAL_ALIGNMENT_CENTER, 400)
+	var map_rect := Rect2(90, 70, VW - 180.0, VH - 120.0)
 	var scale_f := minf(map_rect.size.x, map_rect.size.y) / 2500.0
 	var to_map := func(wp: Vector2) -> Vector2:
 		return map_rect.position + map_rect.size * 0.5 + wp * scale_f
@@ -597,18 +617,19 @@ func _draw_map() -> void:
 	for b in hud["blips"]:
 		var bp: Vector2 = to_map.call(Vector2(float(b["pos"].x), float(b["pos"].y)))
 		root.draw_circle(bp, 6, b["color"])
-	_btn("back", Rect2(1130, 24, 126, 44), "BACK", true, COL_DIM)
-	_label(Vector2(90, 700), "TAP A DISTRICT TO FAST TRAVEL (BLOCKED DURING MISSIONS)", 14, COL_DIM)
+	_btn("back", Rect2(RX(1130.0), 24, 126, 44), "BACK", true, COL_DIM)
+	_label(Vector2(90, BX(700.0)), "TAP A DISTRICT TO FAST TRAVEL (BLOCKED DURING MISSIONS)", 14, COL_DIM)
 
 func _draw_dialog() -> void:
 	var oy := (1.0 - _t()) * 90.0
-	root.draw_rect(Rect2(0, 540 + oy, 1280, 180), Color(0.028, 0.032, 0.042, 0.93))
-	root.draw_rect(Rect2(0, 540 + oy, 1280, 2), COL_ACCENT)
+	var dy := BX(540.0) + oy
+	root.draw_rect(Rect2(0, dy, VW, VH - dy + oy), Color(0.028, 0.032, 0.042, 0.93))
+	root.draw_rect(Rect2(0, dy, VW, 2), COL_ACCENT)
 	var line: Array = dialog_lines[dialog_idx] if dialog_idx < dialog_lines.size() else ["", ""]
-	_label(Vector2(60, 582 + oy), String(line[0]).to_upper(), 23, COL_ACCENT)
-	_wrap_text(String(line[1]), Rect2(60, 600 + oy, 1040, 100), 19, COL_TEXT)
-	_label(Vector2(880, 706 + oy), "TAP TO CONTINUE  (%d / %d)" % [dialog_idx + 1, dialog_lines.size()], 14, COL_DIM, HORIZONTAL_ALIGNMENT_RIGHT, 340)
-	buttons.append({"id": "dialog_next", "rect": Rect2(0, 0, 1280, 720), "enabled": true})
+	_label(Vector2(60, dy + 42), String(line[0]).to_upper(), 23, COL_ACCENT)
+	_wrap_text(String(line[1]), Rect2(60, dy + 60, VW - 240.0, 100), 19, COL_TEXT)
+	_label(Vector2(RX(880.0), dy + 166), "TAP TO CONTINUE  (%d / %d)" % [dialog_idx + 1, dialog_lines.size()], 14, COL_DIM, HORIZONTAL_ALIGNMENT_RIGHT, 340)
+	buttons.append({"id": "dialog_next", "rect": Rect2(0, 0, VW, VH), "enabled": true})
 
 func _wrap_text(text: String, rect: Rect2, size: int, col: Color) -> void:
 	var font := ui_font()
@@ -627,28 +648,29 @@ func _wrap_text(text: String, rect: Rect2, size: int, col: Color) -> void:
 
 func _draw_results() -> void:
 	var oy := (1.0 - _t()) * 110.0
+	var ry := BX(430.0)
 	var won := bool(results_data.get("won", true))
-	root.draw_rect(Rect2(0, 430 + oy, 1280, 290), Color(0.028, 0.032, 0.042, 0.95))
-	root.draw_rect(Rect2(0, 430 + oy, 1280, 3), COL_GOOD if won else COL_BAD)
-	_label_sh(Vector2(60, 478 + oy), "MISSION COMPLETE" if won else "MISSION FAILED", 34, COL_GOOD if won else COL_BAD)
-	var y := 528.0
+	root.draw_rect(Rect2(0, ry + oy, VW, VH - ry - oy + 110.0), Color(0.028, 0.032, 0.042, 0.95))
+	root.draw_rect(Rect2(0, ry + oy, VW, 3), COL_GOOD if won else COL_BAD)
+	_label_sh(Vector2(60, ry + 48 + oy), "MISSION COMPLETE" if won else "MISSION FAILED", 34, COL_GOOD if won else COL_BAD)
+	var y := ry + 98.0
 	var lines: Array = results_data.get("lines", [])
 	for i in range(int(min(lines.size(), 6))):
 		_label(Vector2(60, y + oy), String(lines[i][0]), 18, lines[i][1])
 		y += 30
 	var extra: String = String(results_data.get("extra", ""))
 	if extra != "":
-		_wrap_text(extra, Rect2(620, 528 + oy, 340, 150), 15, COL_DIM)
-	_btn("results_close", Rect2(990, 620 + oy, 250, 52), "CONTINUE", true, COL_ACCENT)
+		_wrap_text(extra, Rect2(RX(620.0), ry + 98 + oy, 340, 150), 15, COL_DIM)
+	_btn("results_close", Rect2(RX(990.0), ry + 190 + oy, 250, 52), "CONTINUE", true, COL_ACCENT)
 	if results_data.get("can_retry", false):
-		_btn("results_retry", Rect2(990, 562 + oy, 250, 46), "RETRY MISSION", true, COL_ACCENT2)
+		_btn("results_retry", Rect2(RX(990.0), ry + 132 + oy, 250, 46), "RETRY MISSION", true, COL_ACCENT2)
 
 func _draw_hud() -> void:
 	var font := ui_font()
 	var speed: float = hud["speed"]
 	var speed_frac: float = clampf(speed / maxf(float(hud["top"]), 1.0), 0.0, 1.0)
-	var cx := 1090.0
-	var cy := 590.0
+	var cx := RX(1160.0)
+	var cy := 228.0
 	root.draw_circle(Vector2(cx, cy), 78, Color(0.03, 0.032, 0.04, 0.75))
 	root.draw_arc(Vector2(cx, cy), 70, PI * 0.75, PI * 2.25, 40, Color(0.28, 0.3, 0.33), 8)
 	root.draw_arc(Vector2(cx, cy), 70, PI * 0.75, PI * 0.75 + PI * 1.5 * speed_frac, 40, COL_ACCENT if speed_frac < 0.85 else COL_BAD, 8)
@@ -662,15 +684,15 @@ func _draw_hud() -> void:
 	_bar(Rect2(cx - 60, cy + 106, 120, 8), 1.0 - float(hud["damage"]), COL_GOOD if float(hud["damage"]) < 0.5 else COL_BAD)
 	for i in range(5):
 		var star_col: Color = COL_BAD if i < int(hud["wanted"]) else Color(0.22, 0.24, 0.27)
-		_draw_star(Vector2(1150, 30 + i * 26), star_col, i < int(hud["wanted"]))
+		_draw_star(Vector2(RX(1150.0), 30 + i * 26), star_col, i < int(hud["wanted"]))
 	_panel(Rect2(14, 14, 250, 92))
 	_label(Vector2(28, 44), "$%d" % int(hud["money"]), 26, COL_GOOD)
 	_label(Vector2(28, 70), "LVL %d  |  %02d:%02d" % [int(hud["level"]), int(hud["clock"]) % 24, int(fmod(hud["clock"], 1.0) * 60)], 17, COL_GOLD)
 	_bar(Rect2(28, 78, 220, 8), float(hud["xp_into"]) / maxf(float(hud["xp_need"]), 1.0), COL_GOLD)
 	_label(Vector2(28, 130), String(hud["car_name"]), 15, COL_ACCENT2)
 	if String(hud["radio"]) != "":
-		_label(Vector2(960, 60), "FM 101.3  " + String(hud["radio"]), 14, COL_DIM, HORIZONTAL_ALIGNMENT_RIGHT, 300)
-	var mm_center := Vector2(120, 620)
+		_label(Vector2(RX(960.0), 8), "FM 101.3  " + String(hud["radio"]), 13, COL_DIM, HORIZONTAL_ALIGNMENT_RIGHT, 300)
+	var mm_center := Vector2(120, 240.0)
 	var mm_radius := 88.0
 	root.draw_circle(mm_center, mm_radius + 4, Color(0.03, 0.032, 0.04, 0.8))
 	var ppos: Vector2 = hud["player_pos"]
@@ -702,22 +724,22 @@ func _draw_hud() -> void:
 		pdir = Vector2(pdir.x * cs - pdir.y * sn, pdir.x * sn + pdir.y * cs)
 	root.draw_line(mm_center, mm_center + pdir * 14, COL_GOOD, 4)
 	if String(hud["mission_title"]) != "":
-		_panel(Rect2(390, 14, 500, 84))
-		_label(Vector2(640, 44), String(hud["mission_title"]), 20, COL_ACCENT, HORIZONTAL_ALIGNMENT_CENTER, 460)
-		_label(Vector2(640, 70), String(hud["mission_obj"]), 17, COL_TEXT, HORIZONTAL_ALIGNMENT_CENTER, 460)
+		_panel(Rect2(CX(390.0), 14, 500, 84))
+		_label(Vector2(CX(640.0), 44), String(hud["mission_title"]), 20, COL_ACCENT, HORIZONTAL_ALIGNMENT_CENTER, 460)
+		_label(Vector2(CX(640.0), 70), String(hud["mission_obj"]), 17, COL_TEXT, HORIZONTAL_ALIGNMENT_CENTER, 460)
 		if float(hud["mission_time"]) >= 0.0:
 			var tcol: Color = COL_TEXT if float(hud["mission_time"]) > 10.0 else COL_BAD
-			_label(Vector2(640, 92), "TIME: %d" % int(ceilf(float(hud["mission_time"]))), 17, tcol, HORIZONTAL_ALIGNMENT_CENTER, 460)
+			_label(Vector2(CX(640.0), 92), "TIME: %d" % int(ceilf(float(hud["mission_time"]))), 17, tcol, HORIZONTAL_ALIGNMENT_CENTER, 460)
 	if bool(hud["drift_active"]):
-		_label_sh(Vector2(640, 200), "DRIFT  %d" % int(float(hud["drift_score"])), 30, COL_ACCENT, HORIZONTAL_ALIGNMENT_CENTER, 400)
+		_label_sh(Vector2(CX(640.0), 200), "DRIFT  %d" % int(float(hud["drift_score"])), 30, COL_ACCENT, HORIZONTAL_ALIGNMENT_CENTER, 400)
 	if float(hud["air_time"]) > 0.5:
-		_label_sh(Vector2(640, 240), "AIR  %.1fs" % float(hud["air_time"]), 26, COL_ACCENT2, HORIZONTAL_ALIGNMENT_CENTER, 400)
+		_label_sh(Vector2(CX(640.0), 240), "AIR  %.1fs" % float(hud["air_time"]), 26, COL_ACCENT2, HORIZONTAL_ALIGNMENT_CENTER, 400)
 	if String(hud["stunt_text"]) != "":
 		var sa: float = clampf(float(hud["stunt_time"]), 0.0, 1.0)
-		_label_sh(Vector2(640, 300), String(hud["stunt_text"]), 26, Color(COL_GOLD.r, COL_GOLD.g, COL_GOLD.b, sa), HORIZONTAL_ALIGNMENT_CENTER, 500)
+		_label_sh(Vector2(CX(640.0), 300), String(hud["stunt_text"]), 26, Color(COL_GOLD.r, COL_GOLD.g, COL_GOLD.b, sa), HORIZONTAL_ALIGNMENT_CENTER, 500)
 	if int(hud["wanted"]) > 0:
-		_label(Vector2(640, 560), "WANTED - LOSE THE COPS", 18 + int(hud["wanted"]) * 2, Color(0.85, 0.3, 0.25, 0.7 + 0.3 * sin(time_acc * 6.0)), HORIZONTAL_ALIGNMENT_CENTER, 500)
-	_label(Vector2(1140, 14), "ESC: PAUSE", 13, COL_DIM)
+		_label(Vector2(CX(640.0), BX(560.0)), "WANTED - LOSE THE COPS", 18 + int(hud["wanted"]) * 2, Color(0.85, 0.3, 0.25, 0.7 + 0.3 * sin(time_acc * 6.0)), HORIZONTAL_ALIGNMENT_CENTER, 500)
+	_label(Vector2(RX(1140.0), 14), "ESC: PAUSE", 13, COL_DIM)
 	if bool(hud["touch"]):
 		_draw_touch_controls()
 
@@ -734,12 +756,12 @@ func _draw_star(center: Vector2, col: Color, filled: bool) -> void:
 
 func _draw_touch_controls() -> void:
 	var layouts := [
-		Rect2(40, 500, 110, 110),
-		Rect2(170, 500, 110, 110),
-		Rect2(1050, 500, 110, 110),
-		Rect2(920, 560, 110, 110),
-		Rect2(1050, 620, 110, 80),
-		Rect2(920, 430, 110, 110),
+		Rect2(40, BX(500.0), 110, 110),
+		Rect2(170, BX(500.0), 110, 110),
+		Rect2(RX(1050.0), BX(500.0), 110, 110),
+		Rect2(RX(920.0), BX(560.0), 110, 110),
+		Rect2(RX(1050.0), BX(620.0), 110, 80),
+		Rect2(RX(920.0), BX(430.0), 110, 110),
 	]
 	_touch_btn("t_left", layouts[0], "<", touch_state["steer"] < -0.1)
 	_touch_btn("t_right", layouts[1], ">", touch_state["steer"] > 0.1)
@@ -747,7 +769,7 @@ func _draw_touch_controls() -> void:
 	_touch_btn("t_brake", layouts[3], "BRAKE", touch_state["brake"] > 0.1)
 	_touch_btn("t_nitro", layouts[4], "NITRO", touch_state["nitro"])
 	_touch_btn("t_hand", layouts[5], "DRIFT", touch_state["handbrake"])
-	_btn("pause_btn", Rect2(1180, 14, 86, 36), "II", true, COL_DIM)
+	_btn("pause_btn", Rect2(RX(1180.0), 14, 86, 36), "II", true, COL_DIM)
 
 func _touch_btn(id: String, rect: Rect2, label: String, active: bool) -> void:
 	var sb := StyleBoxFlat.new()

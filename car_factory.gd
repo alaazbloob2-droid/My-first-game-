@@ -87,6 +87,17 @@ static func build_car(spec: Dictionary, tuning: Dictionary, is_player: bool) -> 
 	root.add_child(front_bumper)
 	var rear_bumper := _box(Vector3(W * 1.0, bh * 0.4, 0.3), Vector3(0, wr + bh * 0.18, L * 0.5 + 0.08), bump_mat)
 	root.add_child(rear_bumper)
+	var skirt_l := _box(Vector3(0.14, bh * 0.3, L * 0.55), Vector3(-W * 0.5 - 0.02, wr + bh * 0.22, 0), bump_mat)
+	root.add_child(skirt_l)
+	var skirt_r := _box(Vector3(0.14, bh * 0.3, L * 0.55), Vector3(W * 0.5 + 0.02, wr + bh * 0.22, 0), bump_mat)
+	root.add_child(skirt_r)
+	var grille := _box(Vector3(W * 0.45, bh * 0.22, 0.1), Vector3(0, wr + bh * 0.55, -L * 0.5 - 0.02), bump_mat)
+	root.add_child(grille)
+	for sx: float in [-1.0, 1.0]:
+		var mirror := _box(Vector3(0.3, 0.12, 0.1), Vector3(sx * (W * 0.5 + 0.16), wr + bh + glass_h * 0.6, cabin_z - cabin_len * 0.5), bump_mat)
+		root.add_child(mirror)
+	var exhaust := _cylinder(Vector3(0.09, 0.09, 0.16), Vector3(W * 0.28, wr + bh * 0.15, L * 0.5 + 0.1), dark_mat)
+	root.add_child(exhaust)
 	var light_mat := StandardMaterial3D.new()
 	light_mat.albedo_color = Color(1.0, 0.95, 0.75)
 	light_mat.emission_enabled = true
@@ -188,17 +199,17 @@ static func build_car(spec: Dictionary, tuning: Dictionary, is_player: bool) -> 
 		root.set_meta("siren_blue", blue)
 	if is_player:
 		var head_mat_glow := StandardMaterial3D.new()
-		head_mat_glow.albedo_color = Color(1.0, 0.95, 0.7, 0.25)
+		head_mat_glow.albedo_color = Color(1.0, 0.95, 0.7, 0.09)
 		head_mat_glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		head_mat_glow.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 		head_mat_glow.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		head_mat_glow.cull_mode = BaseMaterial3D.CULL_DISABLED
 		var beam := MeshInstance3D.new()
 		var bm := PlaneMesh.new()
-		bm.size = Vector2(6.0, 18.0)
+		bm.size = Vector2(3.4, 11.0)
 		beam.mesh = bm
 		beam.rotation_degrees = Vector3(-90, 0, 0)
-		beam.position = Vector3(0, 0.15, -L * 0.5 - 9.0)
+		beam.position = Vector3(0, 0.12, -L * 0.5 - 5.5)
 		beam.material_override = head_mat_glow
 		beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		beam.visible = false
@@ -206,19 +217,19 @@ static func build_car(spec: Dictionary, tuning: Dictionary, is_player: bool) -> 
 		root.set_meta("head_beam", beam)
 		var left := SpotLight3D.new()
 		left.position = Vector3(-W * 0.3, wr + bh * 0.6, -L * 0.5)
-		left.rotation_degrees = Vector3(-12, 0, 0)
-		left.spot_range = 45.0
-		left.spot_angle = 32.0
+		left.rotation_degrees = Vector3(-7, 0, 0)
+		left.spot_range = 30.0
+		left.spot_angle = 24.0
 		left.light_energy = 0.0
-		left.light_color = Color(1.0, 0.9, 0.7)
+		left.light_color = Color(1.0, 0.92, 0.78)
 		root.add_child(left)
 		var right := SpotLight3D.new()
 		right.position = Vector3(W * 0.3, wr + bh * 0.6, -L * 0.5)
-		right.rotation_degrees = Vector3(-12, 0, 0)
-		right.spot_range = 45.0
-		right.spot_angle = 32.0
+		right.rotation_degrees = Vector3(-7, 0, 0)
+		right.spot_range = 30.0
+		right.spot_angle = 24.0
 		right.light_energy = 0.0
-		right.light_color = Color(1.0, 0.9, 0.7)
+		right.light_color = Color(1.0, 0.92, 0.78)
 		root.add_child(right)
 		root.set_meta("headlights", [left, right])
 		var shadow := MeshInstance3D.new()
@@ -257,6 +268,19 @@ static func _box(size: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
 	var mesh := BoxMesh.new()
 	mesh.size = size
 	mi.mesh = mesh
+	mi.position = pos
+	mi.material_override = mat
+	return mi
+
+static func _cylinder(size: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = size.x
+	mesh.bottom_radius = size.y
+	mesh.height = size.z
+	mesh.radial_segments = 10
+	mi.mesh = mesh
+	mi.rotation_degrees = Vector3(90, 0, 0)
 	mi.position = pos
 	mi.material_override = mat
 	return mi
@@ -349,14 +373,14 @@ static func _dent_mesh(mi: MeshInstance3D, center: Vector3, radius: float, depth
 static func set_night_lights(root: Node3D, night: float) -> void:
 	if root.has_meta("tail_mat"):
 		var tm: StandardMaterial3D = root.get_meta("tail_mat")
-		tm.emission_energy_multiplier = 1.2 + night * 1.5
+		tm.emission_energy_multiplier = 0.8 + night * 0.9
 	if root.has_meta("headlights"):
 		var lights: Array = root.get_meta("headlights")
 		for l in lights:
-			l.light_energy = night * 2.2
+			l.light_energy = night * 1.3
 	if root.has_meta("head_beam"):
 		var beam: MeshInstance3D = root.get_meta("head_beam")
-		beam.visible = night > 0.35
+		beam.visible = night > 0.45
 
 static func set_siren(root: Node3D, t: float, active: bool) -> void:
 	if not root.has_meta("siren_red"):

@@ -15,6 +15,7 @@ var rain_level := 0.0
 
 var master_vol := 0.8
 var engine_vol := 0.9
+var engine_lp := 0.0
 var music_vol := 0.7
 var effects_vol := 0.9
 var radio_player: AudioStreamPlayer = null
@@ -258,13 +259,15 @@ func _mix_one_sample(dt: float) -> float:
 	one_shots = keep
 	var engine := 0.0
 	if engine_on:
-		var base_f := 48.0 + engine_rpm * 165.0
+		var base_f := 42.0 + engine_rpm * 138.0
 		osc1_phase = fmod(osc1_phase + base_f * dt, 1.0)
 		osc2_phase = fmod(osc2_phase + base_f * 0.5 * dt, 1.0)
-		var saw := (osc1_phase * 2.0 - 1.0) * 0.55
-		var sub := (osc2_phase * 2.0 - 1.0) * 0.45
-		var rumble := _noise() * 0.12
-		engine = (saw + sub + rumble) * (0.25 + engine_load * 0.6) * engine_vol * 0.5
+		var saw := (osc1_phase * 2.0 - 1.0) * 0.4
+		var sub := (osc2_phase * 2.0 - 1.0) * 0.52
+		var rumble := _noise() * 0.07
+		var raw := (saw + sub + rumble) * (0.25 + engine_load * 0.6) * engine_vol * 0.42
+		engine_lp = lerpf(engine_lp, raw, 0.38)
+		engine = engine_lp
 	var skid := 0.0
 	if skid_level > 0.01:
 		noise_lp = lerpf(noise_lp, _noise(), 0.25)

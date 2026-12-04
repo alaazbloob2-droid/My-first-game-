@@ -120,10 +120,16 @@ func _build_showroom() -> void:
 		var ang := TAU * float(i) / 3.0
 		spot.position = showroom_pos + Vector3(cos(ang) * 6.0, 5.0, sin(ang) * 6.0)
 		spot.rotation_degrees = Vector3(-55, -ang * 180.0 / PI, 0)
-		spot.spot_range = 14.0
-		spot.spot_angle = 45.0
-		spot.light_energy = 2.5
+		spot.spot_range = 16.0
+		spot.spot_angle = 50.0
+		spot.light_energy = 3.4
 		add_child(spot)
+	var fill := OmniLight3D.new()
+	fill.position = showroom_pos + Vector3(0, 6.0, 0)
+	fill.omni_range = 22.0
+	fill.light_energy = 1.4
+	fill.light_color = Color(1.0, 0.95, 0.88)
+	add_child(fill)
 
 func apply_settings() -> void:
 	var dd := int(Settings.opts.get("graphics_draw_distance", 2))
@@ -1040,10 +1046,10 @@ func _update_stunts(delta: float) -> void:
 		return
 	var kmh := player.speed_kmh()
 	if kmh > Settings.get_record("top_speed") + 1.0:
-		Settings.set_record("top_speed", kmh / 3.6)
-		ui.hud["stunt_text"] = "NEW TOP SPEED: %d KM/H" % int(kmh)
-		ui.hud["stunt_time"] = 2.0
+		Settings.set_record("top_speed", kmh)
+		ui.toast("NEW TOP SPEED: %d KM/H  +$100" % int(kmh), COL_ACCENT2)
 		Settings.add_money(100)
+		Settings.add_xp(10)
 	if player.airborne:
 		ui.hud["air_time"] = player.air_time
 	else:

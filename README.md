@@ -1,114 +1,63 @@
-# Naval IO (Godot 4.x, Compatibility renderer)
+# Low-Poly Warfare
 
-Open `project.godot` in Godot 4 and press F5.
+A low-poly, MW3-style multiplayer FPS built in **Godot 4.2+** (GL Compatibility renderer — runs on modest hardware).
 
-**Requires Godot 4.3+ (tested with 4.4).**
+![mode](https://img.shields.io/badge/modes-TDM%20%2F%20FFA%20%2F%20Domination-orange) ![net](https://img.shields.io/badge/online-ENet%20P2P%20%2B%20bots-blue)
 
-## Files
-| file | purpose |
-|---|---|
-| `data.gd` | **All content**: 10 tiers, 47 ships (carriers, 5 submarines, super-battleships), 20 weapons, aircraft, abilities, XP levels and competitive ranks. Add ships/weapons here. |
-| `main.gd` | World, warzone border, ramming, ship renderer, weapon mounts, squadrons, projectiles, fire/flood, detection, AI, effects |
-| `ui.gd` | Multi-page main menu (PORT / PROFILE / FLEET / BATTLE PASS / SETTINGS), password login screen, rank badges, logo, fleet browser with full ship profiles, battle-pass page, battle report screen with animated rank math, HUD, promotion / respawn pop-ups |
-| `audio.gd` | Procedural layered sound synthesis (no audio files needed) |
-| `settings.gd` | All options + key bindings + meta progression + password accounts (20-day seasons), saved to `user://naval_io_settings.cfg` and `user://naval_io_accounts.cfg` |
-| `water.gdshader` | Ocean shader (3 quality levels) |
+## Play
 
-## What's new in this version
-* **10 tiers, 47 ships** with steep stat spreads: a Tier I PT boat has 110 HP, Super Yamato (A-150) 18,000.
-  A small ship has no realistic chance against a max-tier battleship.
-* **Every carrier is unique** (Casablanca, Independence, Essex, Shinano battle-carrier, CVN-10 supercarrier...)
-  and Yamato-class ships are far larger than everything else.
-* **Aircraft squadrons**: carriers launch a 3-plane squadron that moves and shoots as one when you fly it,
-  plus a second AI-controlled squadron. Idle aircraft patrol near your ship, pick the nearest enemy they can
-  spot inside their leash and go on attack runs on their own (bombs, torpedoes, rockets, missiles) - they
-  always come back to refit when their weapons are empty.
-* **Auto secondaries**: big ships fire their medium/small secondary guns at close enemies automatically.
-* **Ramming**: ships collide and grind each other; damage scales with relative speed and the other
-  ship's size, so a heavy battleship crushes a patrol boat.
-* **Warzone border**: an irregular polygon, not a square. You can sail out but take escalating
-  damage that kills in roughly 10 seconds at the edge and gets worse the longer you stay.
-* **Submarines** (Type VII, Kilo, Foxtrot with cruise missiles, Oscar II, Seawolf) with an
-  Emergency Dive ability that breaks missile locks and hides you.
-* **Progression**: account XP levels (1-30), competitive ranks (Rookie, Bronze, Silver, Gold, Platinum,
-  Diamond, Master, Elite, Legend, PLUTONIUM), ranked mode toggle in the menu, and stronger ships
-  locked behind account levels. Earn XP/RP by sinking ships.
-* **Full-screen main menu** with a profile card (nick, level, XP bar, rank), ranked toggle, FLEET browser page (all 47 ships across tiers I-X with level locks), CONTROLS page and settings; every battle starts at Tier I and you promote in-battle by earning score.
-* **More realistic sound**: guns and explosions are layered (crack + boom + rumble + echoes), sinking
-  ships gurgle and groan.
+Open the project in Godot 4.2+ and press **F5**, or run:
 
-## What's new in the feature-storm update
-* **Passenger login**: on first launch you pick a password - any password becomes its own account
-  (ships you've flown, XP, level, rank, battle pass). Same password on any download of the game on
-  that PC = same account. Guest mode works too but progress stays on the machine.
-* **Multi-page menu**: PORT (play + logo), PROFILE (rank badge, stats, hull paints, logout),
-  FLEET (browser with played/locked states and a full profile panel for every one of the 47 ships),
-  BATTLE PASS (20 tiers + daily missions + rank ladder), SETTINGS.
-* **Ranks have drawn badges** - circles for Rookie, shields for Bronze/Silver/Gold, hexes for
-  Platinum/Diamond, stars for Master/Elite, a crown for Legend and a radiation trefoil for PLUTONIUM.
-* **Battle pass**: earn BP points from XP and daily missions (3 a day, chosen by date, easy/normal/hard
-  targets). Spend points on 20 reward tiers: XP, ranked rating and 6 unlockable hull paints you can
-  select from the Profile page. Season (rank + pass + missions) resets every 20 days.
-* **Exit battle with a battle report**: Esc -> Exit Battle creates a report with animated progress
-  bars for XP and rank rating, level-up and RANK-UP flares with the badge popping in.
-* **Sinking theater**: capital ships (90m+) now sink for 9-16 seconds, listing to one side,
-  burning and smoking, with bubbles and a final water column instead of a 2-second fade.
-* **Salvo drama**: heavy gun salvos (bore 200mm+) from ANY ship near the camera shake the screen,
-  with big muzzle flash, shockwave ring and smoke. Shells that miss spawn towering near-miss
-  water columns.
-* **Carrier aircraft buffed**: every aircraft got 40-55% more HP, air weapons hit harder across
-  the board so carriers actually project power.
-* **Submarines buffed**: +30% HP, +8% speed, dive has NO cooldown (dive as often as you need,
-  16 s underwater per use), dived subs move 25% faster and can throttle deeper.
-* **Nickname filter**: rude/18+ nicknames (including l33t-speak work-arounds) are blocked and
-  renamed.
-* **New logo**: drawn in-code - gold-ringed anchor emblem with the NAVAL.IO wordmark.
+```
+godot --path .
+```
 
-## Controls (rebindable in Settings -> Controls)
-* W/S throttle, A/D steer, mouse aims
-* LMB / RMB / Space fire the **selected** weapon; click the weapon bar or press 1-9 to select
-* Q / E / R abilities, V aircraft (your ship then sails on AUTOPILOT), U promotion window
-* Wheel zoom, Esc settings, F2 graphics quality, F3 FPS
+The main menu is Warzone-style: your operative stands centre screen holding your equipped primary, the map chooser sits middle-left, mode chooser + DEPLOY bottom-right, LOADOUT/GUNSMITH bottom-left, SETTINGS top-right. Sub-pages open as anchored side panels, never one big centered window.
 
-## Weapons by tier
-* Tier I-II: guns, torpedoes and mines only - no missiles or rockets.
-* Tier III: unguided rockets / unguided missile salvos.
-* Tier IV+: guided missiles in four families - light, sea-skimmer, heavy supersonic and long-range
-  cruise - each with its own silhouette and colours.
+- **DEPLOY** — offline vs bots (1–11 AI soldiers, 3 difficulty levels)
+- **ONLINE** — host a lobby (UPnP auto port-forward, UDP 7070) or join by IP, up to 8 players + bots
+- **LOADOUT / GUNSMITH** — 5 primaries + sidearm, with a live rotating 3D gun preview and attachments: optics (red dot / ACOG / 8x sniper scope), muzzles (compensator / suppressor), grips, extended mags, heavy stocks — every stat change applies in-match
+- **SETTINGS** — gameplay / graphics / audio / controls tabs, full key rebinding
 
-## Performance design (weak GPUs such as Intel HD 4000)
-* **Baking**: every ship hull, gun turret, island, reef and wreck is rendered ONCE into a texture at start-up
-  (4x MSAA + mipmaps) and shown as a sprite. Same picture, but a handful of draw calls instead of hundreds.
-  Start-up shows "Preparing the world..." for a few seconds while this happens.
-* **Water shader** reads a pre-computed wave texture instead of evaluating ~25 trig functions per pixel.
-* **CPU**: spatial grids for islands, reefs, crates and ship-vs-shot checks; AI ships only rotate the turrets of
-  the weapon they use; distant idle ships are simulated every 4th frame; empty effect layers are not redrawn.
-* Ships are hidden with `modulate`, never `visible` (toggling visibility forces Godot to redraw all children).
-* Auto quality removes MSAA first, then lowers detail, only when FPS stays below 36.
-* Auto graphics only acts while you are playing, tries one step at a time (anti-aliasing, then fast water, then
-  detail) and automatically undoes any step that does not give at least 12% more FPS.
+## Features
 
-## Tactical rules
-* **Fog of war**: you only see ships inside your detection range (x their stealth; small ships and
-  diving submarines are harder to spot). Firing reveals you, smoke hides you, radar / aircraft /
-  marking extend vision.
-* **Firing**: a weapon fires from the mount CLOSEST to your cursor; barrels in that turret fire in order.
-* **Secondary guns** (tagged on big ships) track the closest enemy ship on their own and fire
-  automatically when it is near.
-* **Missiles and homing torpedoes** lock the visible enemy closest to the direction you aimed in when
-  they launch (they do not follow the cursor).
-* **Anti-aircraft**: AA weapons shoot aircraft and incoming missiles on their own; you can also
-  select an AA weapon to aim it manually at aircraft.
-* **Fire (5% per heavy hit) and flooding (2%)**: burn / flood damage over time; flooding slows the ship.
-  Damage Control puts both out.
-* **Enemy aircraft**: carriers send dive bombers, torpedo bombers and jets in full squadrons,
-  helicopters attack, scouts mark you for focus fire.
-* AI ships pick fights near their own tier, keep their range, retreat when out-tiered and dive
-  (submarines) or hide (smoke) when badly hurt.
+- **Rigged 3D soldiers** — jointed humanoid models (hips, torso, head, arms, legs) with procedural run, crouch, slide, jump, reload, aim and death animations; gloved hands on every weapon viewmodel
+- **Detailed weapon meshes** — receivers, rails, curved mags, iron sights, trigger + guard, ejection ports, charging handles, muzzle devices, bipod on the sniper, brass ejection, and full first-person arms with reload animation
+- **Attachment system** — optics, muzzles, grips, mags and stocks are modelled on both the viewmodel and world guns, with real stat effects (recoil, zoom, mag size, reload speed, stealth)
+- **Realistic PiP sniper scope** — the zoom happens ONLY inside the lens (a second render pass); the world outside the scope stays at normal FOV, with glass shading, glare and a mil-dot reticle
+- **3 game modes** — Team Deathmatch (40), Free-for-All (20), Domination (150, flags A/B/C)
+- **3 procedural maps** — Dust Outpost, Container Yard, Rubble District (identical on every peer from the shared seed)
+- **4 killstreaks** — Ammo Drop (3), UAV Recon (4), Airstrike (6), Attack Heli (8)
+- **Procedural audio** — layered gunshots per weapon class, distant variants, ricochet whines, surface-varied footsteps, grenade bounce ticks, long explosion tails, wind + distant-rumble ambience, menu drone
+- **Career system** — 20 ranks, XP, persistent K/D and win stats
 
-## Multiplayer status (honest note)
-An "add servers so two people on the internet can match" request is **not implemented**: this
-project ships no game server, and a Godot .io clone on the public internet needs hosted servers
-(a relay/dedicated server running somewhere). The account system (password login) is the
-groundwork for that - but real online matchmaking needs someone to host a server, which is
-outside what this repo can do today.
+## Graphics & performance
+
+- **Real PBR texture set** (generated by `tools/gen_textures.py`): tiling 1024–2048 px albedo + normal + roughness maps for sand, concrete, asphalt, rusted/painted metal, wood, camo, brick, rock and grass — triplanar-mapped on terrain, buildings, containers, props and soldier fatigues
+- **VRAM-compressed textures with mipmaps** — every texture imports compressed for 3D use, cutting GPU memory by ~4–8x and eliminating the stutter, frame drops and black-screen hitches of uncompressed 2D imports
+- **PiP scope viewport** renders only while aiming down a magnified optic and is disabled otherwise
+- **Terrain**: heightmoded hill ring surrounding every map (seeded noise), low-poly rock scatter and dry-grass tufts via MultiMesh
+- ACES tonemapping, per-map palettes (dusk desert, overcast industrial, burnt rubble), distance fog
+- Cached materials, shadow-culling on small props, nametag distance culling, capped shadow draw distance
+- Quality presets (LOW / MEDIUM / HIGH), shadow toggle, FPS cap, V-sync
+
+## Audio
+
+All sound is baked by `tools/gen_audio.py` into 44.1 kHz stereo WAVs (`assets/audio/`, ~50 MB): layered per-weapon gunshots with distant variants, 3 ricochet whines, 6 footstep surfaces, long multi-layer explosions, per-map ambience loops and two 100 s menu themes. `audio.gd` falls back to runtime synthesis if the files are missing.
+
+## Tuning
+
+Bots, difficulty, mode and map defaults live in **PLAY**. Match limits are in `data.gd` (`Data.MODES`). Maps and palettes are in `Data.MAPS`.
+
+## Testing
+
+Headless smoke checks used during development:
+
+```
+LPW_SMOKE=tdm|ffa|dom  LPW_SMOKE_T=75  godot --headless --path .
+LPW_HOST=1  # and in a second process:  LPW_JOIN=1
+```
+
+## Repository note
+
+This branch replaces the previous Sunset City project direction. The naval game remains on `main` history.

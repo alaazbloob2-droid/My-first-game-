@@ -114,7 +114,7 @@ static func build_car(spec: Dictionary, tuning: Dictionary, is_player: bool) -> 
 	rim_mesh.bottom_radius = wr * 0.55
 	rim_mesh.height = 0.28
 	rim_mesh.radial_segments = 12
-	for pos in [Vector3(W * 0.5 - 0.12, wr, -L * 0.33), Vector3(-W * 0.5 + 0.12, wr, -L * 0.33), Vector3(W * 0.5 - 0.12, wr, L * 0.33), Vector3(-W * 0.5 + 0.12, wr, L * 0.33)]:
+	for pos: Vector3 in [Vector3(W * 0.5 - 0.12, wr, -L * 0.33), Vector3(-W * 0.5 + 0.12, wr, -L * 0.33), Vector3(W * 0.5 - 0.12, wr, L * 0.33), Vector3(-W * 0.5 + 0.12, wr, L * 0.33)]:
 		var pivot := Node3D.new()
 		pivot.position = pos
 		var tire := MeshInstance3D.new()

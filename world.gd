@@ -723,8 +723,8 @@ func _build_buildings() -> void:
 					col = Color(0.5, 0.55, 0.65) * rng.randf_range(0.8, 1.1)
 				towers.append({"x1": x1, "z1": z1, "x2": x2, "z2": z2, "h": h, "c": col})
 				_register_building(x1, z1, x2, z2, h)
-	for qx in [-1.0, 1.0]:
-		for qz in [-1.0, 1.0]:
+	for qx: float in [-1.0, 1.0]:
+		for qz: float in [-1.0, 1.0]:
 			for bi in range(2):
 				for bj in range(2):
 					var bx := 400.0 + 200.0 * bi

@@ -36,7 +36,7 @@ static func build_car(spec: Dictionary, tuning: Dictionary, is_player: bool) -> 
 	dark_mat.roughness = 0.7
 	var glass_mat := StandardMaterial3D.new()
 	var tint := int(tuning.get("tint", 0))
-	var glass_col := lerpf(Color(0.6, 0.7, 0.8), Color(0.05, 0.05, 0.08), clampf(tint / 3.0, 0.0, 1.0))
+	var glass_col := Color(0.6, 0.7, 0.8).lerp(Color(0.05, 0.05, 0.08), clampf(tint / 3.0, 0.0, 1.0))
 	glass_col.a = 0.9
 	glass_mat.albedo_color = glass_col
 	glass_mat.metallic = 0.6

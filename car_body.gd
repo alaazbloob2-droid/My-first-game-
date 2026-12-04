@@ -29,6 +29,10 @@ var nitro_amount := 0.0
 var drifting := false
 var drift_score := 0.0
 var wheels_viz := []
+var pitch_spring := 0.0
+var roll_spring := 0.0
+var pitch_vel := 0.0
+var roll_vel := 0.0
 var smoke: CPUParticles3D
 var skid_pool: Array = []
 var skid_idx := 0
@@ -234,10 +238,15 @@ func _update_visual(delta: float) -> void:
 		var left_h := world.ground_height(position.x - right.x * 1.5, position.z - right.z * 1.5)
 		var right_h := world.ground_height(position.x + right.x * 1.5, position.z + right.z * 1.5)
 		roll = clampf((left_h - right_h) * 0.1, -0.3, 0.3)
+		roll -= clampf(steer_smooth * forward_speed() * 0.009, -0.13, 0.13)
 		if drifting:
 			roll += clampf(steer_smooth * forward_speed() * 0.004, -0.08, 0.08)
-	visual.rotation.x = lerpf(visual.rotation.x, pitch, clampf(10.0 * delta, 0.0, 1.0))
-	visual.rotation.z = lerpf(visual.rotation.z, roll, clampf(10.0 * delta, 0.0, 1.0))
+	pitch_vel += (pitch - pitch_spring) * 46.0 * delta - pitch_vel * 8.5 * delta
+	pitch_spring += pitch_vel * delta
+	roll_vel += (roll - roll_spring) * 46.0 * delta - roll_vel * 8.5 * delta
+	roll_spring += roll_vel * delta
+	visual.rotation.x = clampf(pitch_spring, -0.5, 0.5)
+	visual.rotation.z = clampf(roll_spring, -0.5, 0.5)
 	var spin := forward_speed() * delta / 0.35
 	for i in range(wheels_viz.size()):
 		var w: Node3D = wheels_viz[i]

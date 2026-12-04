@@ -17,6 +17,10 @@ var master_vol := 0.8
 var engine_vol := 0.9
 var music_vol := 0.7
 var effects_vol := 0.9
+var radio_player: AudioStreamPlayer = null
+var radio_tracks: Array = []
+var radio_idx := 0
+var radio_on := false
 
 var music_time := 0.0
 var next_note_time := 0.0
@@ -52,6 +56,7 @@ func _ready() -> void:
 	add_child(player)
 	player.play()
 	playback = player.get_stream_playback()
+	_setup_radio()
 	_apply_volumes()
 
 func _apply_volumes() -> void:
@@ -59,6 +64,8 @@ func _apply_volumes() -> void:
 	engine_vol = float(Settings.opts.get("audio_engine", 0.9))
 	music_vol = float(Settings.opts.get("audio_music", 0.7))
 	effects_vol = float(Settings.opts.get("audio_effects", 0.9))
+	if radio_player != null:
+		radio_player.volume_db = linear_to_db(clampf(music_vol * 0.9, 0.0001, 1.0))
 
 func reload_volumes() -> void:
 	_apply_volumes()
@@ -97,6 +104,87 @@ func play_cash() -> void:
 func play_fail() -> void:
 	one_shots.append({"type": "fail1", "t": 0.0, "amp": 0.5})
 	one_shots.append({"type": "fail2", "t": 0.18, "amp": 0.5})
+
+func _setup_radio() -> void:
+	radio_player = AudioStreamPlayer.new()
+	radio_player.bus = "Master"
+	add_child(radio_player)
+	radio_player.finished.connect(_radio_next)
+	var dir := DirAccess.open("res://assets/audio")
+	if dir == null:
+		return
+	var names := dir.get_files()
+	names.sort()
+	for fname in names:
+		if not fname.ends_with(".wav"):
+			continue
+		var stream := _load_wav("res://assets/audio/" + fname)
+		if stream != null:
+			radio_tracks.append({"name": fname.get_basename().replace("_", " ").capitalize(), "stream": stream})
+	if not radio_tracks.is_empty() and bool(int(Settings.opts.get("radio", 1))):
+		radio_on = true
+		radio_player.stream = radio_tracks[radio_idx]["stream"]
+		radio_player.play()
+
+func _load_wav(path: String) -> AudioStreamWAV:
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return null
+	var head := f.get_buffer(12)
+	if head.size() < 12 or String(head.subarray(0, 3).get_string_from_ascii()) != "RIFF" or String(head.subarray(8, 11).get_string_from_ascii()) != "WAVE":
+		return null
+	var channels := 2
+	var rate := 44100
+	var bits := 16
+	var data := PackedByteArray()
+	while not f.eof_reached():
+		var chunk_head := f.get_buffer(8)
+		if chunk_head.size() < 8:
+			break
+		var cid := String(chunk_head.subarray(0, 3).get_string_from_ascii())
+		var csize := chunk_head.decode_u32(4)
+		if cid == "fmt ":
+			var fmt := f.get_buffer(mini(csize, 16))
+			channels = fmt.decode_u16(2)
+			rate = fmt.decode_u32(4)
+			bits = fmt.decode_u16(14)
+			if csize > 16:
+				f.seek(f.get_position() + csize - 16)
+		elif cid == "data":
+			data = f.get_buffer(csize)
+		else:
+			f.seek(f.get_position() + csize + (csize % 2))
+	if data.is_empty() or bits != 16 or channels < 1:
+		return null
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.stereo = channels == 2
+	stream.mix_rate = rate
+	stream.data = data
+	return stream
+
+func set_radio(enabled: bool) -> void:
+	var want := enabled and bool(int(Settings.opts.get("radio", 1))) and not radio_tracks.is_empty()
+	if want == radio_on:
+		return
+	radio_on = want
+	if radio_on:
+		radio_player.stream = radio_tracks[radio_idx]["stream"]
+		radio_player.play()
+	else:
+		radio_player.stop()
+
+func radio_title() -> String:
+	if not radio_on or radio_tracks.is_empty():
+		return ""
+	return String(radio_tracks[radio_idx]["name"])
+
+func _radio_next() -> void:
+	if radio_tracks.is_empty():
+		return
+	radio_idx = (radio_idx + 1) % radio_tracks.size()
+	radio_player.stream = radio_tracks[radio_idx]["stream"]
+	radio_player.play()
 
 func ui_click() -> void:
 	one_shots.append({"type": "click", "t": 0.0, "amp": 0.3})
@@ -208,6 +296,9 @@ func _last_kick_time() -> float:
 	return float(kick_times[kick_times.size() - 1])
 
 func _schedule_step() -> void:
+	if radio_on:
+		next_note_time = music_time + 0.5
+		return
 	var spb := 60.0 / 104.0 / 2.0
 	next_note_time += spb
 	var beat := step_idx % 16

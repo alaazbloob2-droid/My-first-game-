@@ -24,6 +24,7 @@ static func build_car(spec: Dictionary, tuning: Dictionary, is_player: bool) -> 
 	var rs: float = body["rs"]
 	var wr: float = body["wheel"]
 	var style: String = body["style"]
+	var nose_len := L * clampf(rs * 0.6, 0.14, 0.3)
 	var paint := paint_color(spec, tuning)
 	var root := Node3D.new()
 	var paint_mat := StandardMaterial3D.new()
@@ -49,22 +50,36 @@ static func build_car(spec: Dictionary, tuning: Dictionary, is_player: bool) -> 
 	tire_mat.albedo_color = Color(0.06, 0.06, 0.07)
 	tire_mat.roughness = 0.95
 
-	var chassis := _box(Vector3(W, bh, L), Vector3(0, wr + bh * 0.5 - 0.08, 0), paint_mat)
+	var soft := not style in ["van", "pickup", "buggy"]
+	var chassis: MeshInstance3D
+	var hood: MeshInstance3D
+	if soft:
+		chassis = _ellipsoid(Vector3(W, bh * 1.22, L * 0.99), Vector3(0, wr + bh * 0.48, 0), paint_mat)
+		nose_len = L * clampf(rs * 0.6, 0.14, 0.3)
+		hood = _ellipsoid(Vector3(W * 0.88, bh * 0.62, nose_len * 1.35), Vector3(0, wr + bh * 0.92, -L * 0.5 + nose_len * 0.5), paint_mat, 20)
+	else:
+		chassis = _box(Vector3(W, bh, L), Vector3(0, wr + bh * 0.5 - 0.08, 0), paint_mat)
+		hood = _box(Vector3(W * 0.92, bh * 0.55, nose_len), Vector3(0, wr + bh * 0.95, -L * 0.5 + nose_len * 0.5), paint_mat)
 	root.add_child(chassis)
 	root.set_meta("chassis", chassis)
-	var nose_len := L * clampf(rs * 0.6, 0.14, 0.3)
-	var hood := _box(Vector3(W * 0.92, bh * 0.55, nose_len), Vector3(0, wr + bh * 0.95, -L * 0.5 + nose_len * 0.5), paint_mat)
 	root.add_child(hood)
+	root.set_meta("hood", hood)
 	var cabin_len := L * (0.72 - rs)
 	var cabin_z := -L * 0.5 + L * rs + cabin_len * 0.5
 	if style == "van":
 		cabin_len = L * 0.85
 		cabin_z = -L * 0.5 + cabin_len * 0.5
 	var glass_h := rh * 0.62
-	var glass := _box(Vector3(W * 0.86, glass_h, cabin_len), Vector3(0, wr + bh + glass_h * 0.5 - 0.02, cabin_z), glass_mat)
+	var glass: MeshInstance3D
+	var roof: MeshInstance3D
+	if soft:
+		glass = _ellipsoid(Vector3(W * 0.8, glass_h * 1.3, cabin_len * 1.04), Vector3(0, wr + bh + glass_h * 0.52, cabin_z), glass_mat, 20)
+		roof = _ellipsoid(Vector3(W * 0.8, rh * 0.5, cabin_len * 0.82), Vector3(0, wr + bh + glass_h * 0.95, cabin_z), paint_mat, 18)
+	else:
+		glass = _box(Vector3(W * 0.86, glass_h, cabin_len), Vector3(0, wr + bh + glass_h * 0.5 - 0.02, cabin_z), glass_mat)
+		roof = _box(Vector3(W * 0.84, rh * 0.24, cabin_len * 0.94), Vector3(0, wr + bh + glass_h + rh * 0.1, cabin_z), paint_mat)
 	root.add_child(glass)
 	root.set_meta("glass", glass)
-	var roof := _box(Vector3(W * 0.84, rh * 0.24, cabin_len * 0.94), Vector3(0, wr + bh + glass_h + rh * 0.1, cabin_z), paint_mat)
 	root.add_child(roof)
 	root.set_meta("roof", roof)
 	var bump_mat := dark_mat
@@ -93,12 +108,12 @@ static func build_car(spec: Dictionary, tuning: Dictionary, is_player: bool) -> 
 	wheel_mesh.top_radius = wr
 	wheel_mesh.bottom_radius = wr
 	wheel_mesh.height = 0.26
-	wheel_mesh.radial_segments = 10
+	wheel_mesh.radial_segments = 16
 	var rim_mesh := CylinderMesh.new()
 	rim_mesh.top_radius = wr * 0.55
 	rim_mesh.bottom_radius = wr * 0.55
 	rim_mesh.height = 0.28
-	rim_mesh.radial_segments = 8
+	rim_mesh.radial_segments = 12
 	for pos in [Vector3(W * 0.5 - 0.12, wr, -L * 0.33), Vector3(-W * 0.5 + 0.12, wr, -L * 0.33), Vector3(W * 0.5 - 0.12, wr, L * 0.33), Vector3(-W * 0.5 + 0.12, wr, L * 0.33)]:
 		var pivot := Node3D.new()
 		pivot.position = pos
@@ -115,6 +130,8 @@ static func build_car(spec: Dictionary, tuning: Dictionary, is_player: bool) -> 
 		root.add_child(pivot)
 		wheels.append(pivot)
 	root.set_meta("wheels", wheels)
+	root.set_meta("dims", Vector3(W, bh, L))
+	root.set_meta("wrad", wr)
 	var spoiler := int(tuning.get("spoiler", -1))
 	if spoiler < 0:
 		spoiler = 1 if style in ["muscle", "sports", "super", "tuner", "rally"] else 0
@@ -219,6 +236,22 @@ static func build_car(spec: Dictionary, tuning: Dictionary, is_player: bool) -> 
 		root.add_child(shadow)
 	return root
 
+static func _ellipsoid(size: Vector3, pos: Vector3, mat: Material, segments := 26) -> MeshInstance3D:
+	var prim := SphereMesh.new()
+	prim.radius = 0.5
+	prim.height = 1.0
+	prim.radial_segments = segments
+	prim.rings = maxi(6, segments / 2)
+	var arrays := prim.get_mesh_arrays()
+	var am := ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var mi := MeshInstance3D.new()
+	mi.mesh = am
+	mi.scale = size
+	mi.position = pos
+	mi.material_override = mat
+	return mi
+
 static func _box(size: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var mesh := BoxMesh.new()
@@ -233,9 +266,6 @@ static func apply_damage_visual(root: Node3D, damage: float) -> void:
 		return
 	var chassis: MeshInstance3D = root.get_meta("chassis")
 	var d := clampf(damage, 0.0, 1.0)
-	chassis.scale = Vector3(1.0 + d * 0.03, 1.0 - d * 0.06, 1.0 - d * 0.02)
-	chassis.rotation.z = sin(d * 9.0) * d * 0.05
-	chassis.rotation.x = cos(d * 7.0) * d * 0.04
 	var mat := chassis.material_override as StandardMaterial3D
 	if mat:
 		var base := mat.get_meta("base_color", mat.albedo_color)
@@ -247,6 +277,74 @@ static func apply_damage_visual(root: Node3D, damage: float) -> void:
 		var gmat := glass.material_override as StandardMaterial3D
 		if gmat:
 			gmat.albedo_color = gmat.albedo_color.lerp(Color(0.02, 0.02, 0.03), d * 0.7)
+	if not root.has_meta("dims"):
+		chassis.scale = Vector3(1.0 + d * 0.03, 1.0 - d * 0.06, 1.0 - d * 0.02)
+		return
+	var dims: Vector3 = root.get_meta("dims")
+	var wr := float(root.get_meta("wrad", dims.y * 0.5))
+	var zones := [
+		{"p": Vector3(0, wr + dims.y * 0.25, -dims.z * 0.52), "r": dims.x * 0.62, "depth": dims.y * 0.3},
+		{"p": Vector3(0, wr + dims.y * 0.25, dims.z * 0.52), "r": dims.x * 0.62, "depth": dims.y * 0.3},
+		{"p": Vector3(-dims.x * 0.52, wr + dims.y * 0.35, -dims.z * 0.1), "r": dims.z * 0.3, "depth": dims.y * 0.22},
+		{"p": Vector3(dims.x * 0.52, wr + dims.y * 0.35, dims.z * 0.05), "r": dims.z * 0.3, "depth": dims.y * 0.22},
+		{"p": Vector3(0, wr + dims.y * 1.2, -dims.z * 0.18), "r": dims.x * 0.5, "depth": dims.y * 0.26},
+		{"p": Vector3(dims.x * 0.3, wr + dims.y * 0.85, dims.z * 0.28), "r": dims.x * 0.45, "depth": dims.y * 0.2},
+	]
+	if d < 0.05:
+		if root.has_meta("dents"):
+			root.set_meta("dents", [])
+			for key2 in ["chassis", "hood", "roof"]:
+				if root.has_meta(key2):
+					_restore_mesh(root.get_meta(key2))
+		return
+	var zone_count := int(clampf(d * 1.4, 0.0, 1.0) * float(zones.size()))
+	var done: Array = root.get_meta("dents", [])
+	for zi in range(zone_count):
+		if zi in done:
+			continue
+		done.append(zi)
+		var z: Dictionary = zones[zi]
+		for key in ["chassis", "hood", "roof"]:
+			if root.has_meta(key):
+				_dent_mesh(root.get_meta(key), z["p"], z["r"], z["depth"])
+	root.set_meta("dents", done)
+
+static func _restore_mesh(mi: MeshInstance3D) -> void:
+	var mesh := mi.mesh as ArrayMesh
+	if mesh == null or not mi.has_meta("base_arrays"):
+		return
+	mesh.clear_surfaces()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, mi.get_meta("base_arrays"))
+
+static func _dent_mesh(mi: MeshInstance3D, center: Vector3, radius: float, depth: float) -> void:
+	var mesh := mi.mesh as ArrayMesh
+	if mesh == null or mesh.get_surface_count() == 0:
+		return
+	if not mi.has_meta("base_arrays"):
+		mi.set_meta("base_arrays", mesh.surface_get_arrays(0))
+	var arrays: Array = mi.get_meta("base_arrays")
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var scale_v := mi.scale
+	if scale_v.length_squared() < 0.0001:
+		return
+	var cm := Vector3((center.x - mi.position.x) / scale_v.x, (center.y - mi.position.y) / scale_v.y, (center.z - mi.position.z) / scale_v.z)
+	var inv_scale := Vector3(1.0 / scale_v.x, 1.0 / scale_v.y, 1.0 / scale_v.z)
+	var cr := Vector3(radius / scale_v.x, radius / scale_v.y, radius / scale_v.z)
+	var cr_mean := (cr.x + cr.y + cr.z) / 3.0
+	var pushed := false
+	for i in range(verts.size()):
+		var delta := (verts[i] - cm) * inv_scale
+		var dist := delta.length()
+		if dist < cr_mean:
+			var fall := 1.0 - dist / cr_mean
+			var dir := (cm - verts[i]).normalized()
+			verts[i] += Vector3(dir.x / scale_v.x, dir.y / scale_v.y, dir.z / scale_v.z) * depth * fall * fall
+			pushed = true
+	if not pushed:
+		return
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	mesh.clear_surfaces()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 
 static func set_night_lights(root: Node3D, night: float) -> void:
 	if root.has_meta("tail_mat"):

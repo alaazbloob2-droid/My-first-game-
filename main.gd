@@ -1,12 +1,12 @@
 extends Node3D
 
-const COL_GOLD := Color(1.0, 0.8, 0.25)
-const COL_ACCENT := Color(1.0, 0.45, 0.6)
-const COL_ACCENT2 := Color(0.3, 0.9, 1.0)
-const COL_TEXT := Color(0.95, 0.95, 1.0)
-const COL_DIM := Color(0.65, 0.65, 0.75)
-const COL_GOOD := Color(0.4, 1.0, 0.5)
-const COL_BAD := Color(1.0, 0.35, 0.35)
+const COL_GOLD := Color(0.9, 0.72, 0.3)
+const COL_ACCENT := Color(0.93, 0.6, 0.22)
+const COL_ACCENT2 := Color(0.58, 0.69, 0.8)
+const COL_TEXT := Color(0.93, 0.92, 0.9)
+const COL_DIM := Color(0.6, 0.62, 0.65)
+const COL_GOOD := Color(0.52, 0.74, 0.44)
+const COL_BAD := Color(0.85, 0.34, 0.28)
 
 var game_world: GameWorld
 var ui: GameUI
@@ -30,11 +30,13 @@ var fog_now := 0.0012
 var sand_tint := 0.0
 
 var cam_shake := 0.0
-var menu_orbit_t := 0.0
+var menu_orbit_t := 0.4
 var preview_orbit_t := 0.0
 var preview_car_visual: Node3D = null
 var preview_car_id := ""
 var light_refresh := 0.0
+var menu_car_visual: Node3D = null
+var menu_car_pos := Vector3.ZERO
 
 var mission := {}
 var mission_kind := ""
@@ -69,6 +71,7 @@ func _ready() -> void:
 	ui.results_closed.connect(on_results_closed)
 	ui.restart_mission.connect(restart_mission)
 	ui.open("main")
+	_build_menu_car()
 	camera = Camera3D.new()
 	camera.fov = 72.0
 	camera.far = 600.0
@@ -137,7 +140,20 @@ func apply_settings() -> void:
 func traffic_target() -> int:
 	return [0, 8, 14, 20][clampi(int(Settings.opts.get("graphics_traffic", 2)), 0, 3)]
 
+func _build_menu_car() -> void:
+	var spot := game_world.road_snap(Vector2(0, -140))
+	menu_car_pos = Vector3(spot["pos"].x, game_world.ground_height(spot["pos"].x, spot["pos"].y), spot["pos"].y)
+	menu_car_visual = Node3D.new()
+	menu_car_visual.position = menu_car_pos
+	menu_car_visual.rotation.y = 0.6
+	var car_id := Settings.current_car_id()
+	menu_car_visual.add_child(CarFactory.build_car(Data.get_car(car_id), Settings.get_owned(car_id), false))
+	add_child(menu_car_visual)
+
 func start_free_roam() -> void:
+	ui.start_fade()
+	if menu_car_visual != null:
+		menu_car_visual.visible = false
 	if not free_roam_started:
 		free_roam_started = true
 		player = CarBody.new()
@@ -546,6 +562,7 @@ func do_fast_travel(pos: Vector3) -> void:
 	if mission_kind != "" or wanted > 0:
 		ui.toast("CAN'T FAST TRAVEL NOW", COL_BAD)
 		return
+	ui.start_fade()
 	var spot := game_world.road_snap(Vector2(pos.x, pos.z))
 	player.position = Vector3(spot["pos"].x, game_world.ground_height(spot["pos"].x, spot["pos"].y), spot["pos"].y)
 	player.vel = Vector3.ZERO
@@ -577,6 +594,9 @@ func quit_to_menu() -> void:
 		cop_set(cop, false)
 	Settings.save_game()
 	state = "menu"
+	ui.start_fade()
+	if menu_car_visual != null:
+		menu_car_visual.visible = true
 	ui.open("main")
 
 func cop_set(car: AICar, active: bool) -> void:
@@ -753,12 +773,22 @@ func _collect_input() -> void:
 
 func _physics_process(delta: float) -> void:
 	if state == "menu":
-		menu_orbit_t += delta * 0.08
-		var c := Vector3(cos(menu_orbit_t) * 320.0, 90.0, sin(menu_orbit_t) * 320.0)
-		camera.position = c
-		camera.look_at(Vector3(0, 20, 0))
-		time_24 = fmod(time_24 + delta * 0.2, 24.0)
+		if ui.mode == "garage":
+			preview_orbit_t += delta * 0.4
+			refresh_preview()
+			var pc := showroom_pos + Vector3(cos(preview_orbit_t) * 7.5, 2.4, sin(preview_orbit_t) * 7.5)
+			camera.position = camera.position.lerp(pc, clampf(delta * 5.0, 0.0, 1.0))
+			camera.look_at(showroom_pos + Vector3(0, 0.9, 0))
+			time_24 = fmod(time_24 + delta * 0.05, 24.0)
+			_update_night(delta)
+			return
+		menu_orbit_t += delta * 0.05
+		time_24 = 17.55
 		_update_night(delta)
+		var radius := 9.5 + sin(menu_orbit_t * 0.7) * 2.0
+		var eye := menu_car_pos + Vector3(cos(menu_orbit_t) * radius, 2.1 + sin(menu_orbit_t * 0.45) * 0.5, sin(menu_orbit_t) * radius)
+		camera.position = camera.position.lerp(eye, clampf(delta * 2.5, 0.0, 1.0))
+		camera.look_at(menu_car_pos + Vector3(0, 0.8, 0))
 		return
 	if state == "garage":
 		preview_orbit_t += delta * 0.4
@@ -796,6 +826,8 @@ func _update_night(delta: float) -> void:
 	game_world.update_night(night, wet)
 	if player != null and player.visual.get_child_count() > 0:
 		CarFactory.set_night_lights(player.visual.get_child(0), night)
+	if menu_car_visual != null and menu_car_visual.visible and menu_car_visual.get_child_count() > 0:
+		CarFactory.set_night_lights(menu_car_visual.get_child(0), night)
 
 func _update_day_night(delta: float) -> void:
 	var speed_mult := float(Settings.opts.get("time_speed", 1.0))
@@ -1135,6 +1167,7 @@ func _update_hud() -> void:
 	h["car_name"] = String(Data.get_car(Settings.current_car_id())["name"])
 	h["touch"] = int(Settings.opts.get("control_mode", 0)) == 0
 	h["night"] = night
+	h["radio"] = Audio.radio_title()
 	h["stunt_time"] = float(h["stunt_time"])
 	var blips: Array = []
 	if mission_kind == "race" and not mission.is_empty():

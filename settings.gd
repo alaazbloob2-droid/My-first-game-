@@ -15,6 +15,7 @@ const DEFAULTS := {
 	"audio_engine": 0.9,
 	"audio_music": 0.7,
 	"audio_effects": 0.9,
+	"radio": 1,
 	"control_mode": 0,
 	"tilt_sensitivity": 1.0,
 	"touch_layout": 0,

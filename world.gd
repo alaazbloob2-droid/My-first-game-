@@ -43,6 +43,7 @@ const BUILDING_SHADER := """
 shader_type spatial;
 render_mode cull_disabled;
 uniform float u_night = 0.0;
+uniform sampler2D u_facade : source_color, filter_linear_mipmap, repeat_enable;
 varying vec3 v_obj;
 varying vec4 v_col;
 varying vec4 v_cust;
@@ -60,11 +61,12 @@ void fragment() {
 	float side = 1.0 - abs(n.y);
 	float win = 0.0;
 	float lit = 0.0;
+	float wall_u = abs(n.x) > abs(n.z) ? v_obj.z : v_obj.x;
 	if (side > 0.5 && v_cust.z > 0.5) {
 		float w = max(v_cust.x, 1.0);
 		float h = max(v_cust.y, 1.0);
 		float d = max(v_cust.w, 1.0);
-		float u = abs(n.x) > abs(n.z) ? v_obj.z : v_obj.x;
+		float u = wall_u;
 		float span = abs(n.x) > abs(n.z) ? d : w;
 		float fy = (v_obj.y + 0.5) * h / 3.4;
 		float fu = (u + 0.5) * span / 3.2;
@@ -75,6 +77,8 @@ void fragment() {
 		float seed = whash(cell + v_col.rg * 31.0);
 		lit = step(0.55, seed);
 	}
+	vec3 wall_tex = texture(u_facade, vec2(wall_u, v_obj.y) * 0.22).rgb;
+	base *= mix(vec3(1.0), wall_tex * 1.75, 0.45);
 	vec3 col = mix(base, base * 0.55, win * (1.0 - u_night));
 	col = mix(col, base * 0.5, win * u_night * (1.0 - lit));
 	ALBEDO = col;
@@ -114,6 +118,7 @@ const ROAD_SHADER := """
 shader_type spatial;
 render_mode cull_disabled;
 uniform float u_wet = 0.0;
+uniform sampler2D u_road_tex : source_color, filter_linear_mipmap, repeat_enable;
 varying vec3 wpos;
 varying vec4 v_cust;
 varying float v_up;
@@ -130,8 +135,10 @@ void fragment() {
 	float perp = mix(wpos.x, wpos.z, v_cust.x);
 	float dist_c = abs(perp - v_cust.y);
 	vec3 col = mix(asphalt, dirt, is_dirt);
+	vec3 road_tex = texture(u_road_tex, wpos.xz * 0.07).rgb;
+	col *= mix(vec3(1.0), road_tex * 2.0, 0.5);
 	float grain = fract(sin(dot(floor(wpos.xz * 2.0), vec2(12.9898, 78.233))) * 43758.5453);
-	col *= 0.9 + grain * 0.2;
+	col *= 0.93 + grain * 0.14;
 	float edge = step(5.4, dist_c) * step(dist_c, 5.9) * (1.0 - is_dirt);
 	float dash = step(0.55, fract(along / 12.0));
 	float center = step(dist_c, 0.28) * dash * (1.0 - is_dirt);
@@ -558,6 +565,11 @@ func _build_terrain() -> void:
 	mat.vertex_color_use_as_albedo = true
 	mat.roughness = 1.0
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var dtex := load("res://assets/textures/detail_noise.png")
+	if dtex != null:
+		mat.albedo_texture = dtex
+	mat.uv1_triplanar = true
+	mat.uv1_scale = Vector3(0.125, 0.125, 0.125)
 	mesh.surface_set_material(0, mat)
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
@@ -605,6 +617,9 @@ func _build_roads() -> void:
 	var sh := Shader.new()
 	sh.code = ROAD_SHADER
 	road_mat.shader = sh
+	var road_tex := load("res://assets/textures/asphalt.png")
+	if road_tex != null:
+		road_mat.set_shader_parameter("u_road_tex", road_tex)
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
 	mmi.material_override = road_mat
@@ -1118,6 +1133,9 @@ func _build_environment() -> void:
 	var bsh := Shader.new()
 	bsh.code = BUILDING_SHADER
 	building_mat.shader = bsh
+	var facade_tex := load("res://assets/textures/facade.png")
+	if facade_tex != null:
+		building_mat.set_shader_parameter("u_facade", facade_tex)
 
 func _build_ramps() -> void:
 	ramps = [

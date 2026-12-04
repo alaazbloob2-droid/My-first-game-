@@ -97,7 +97,7 @@ static func build_car(spec: Dictionary, tuning: Dictionary, is_player: bool) -> 
 	tail_mat.emission_enabled = true
 	tail_mat.emission = Color(0.9, 0.05, 0.05)
 	tail_mat.emission_energy_multiplier = 1.2
-	for sx in [-1.0, 1.0]:
+	for sx: float in [-1.0, 1.0]:
 		var hl := _box(Vector3(W * 0.22, 0.12, 0.1), Vector3(sx * W * 0.32, wr + bh * 0.62, -L * 0.5 - 0.06), light_mat)
 		root.add_child(hl)
 		var tl := _box(Vector3(W * 0.22, 0.12, 0.1), Vector3(sx * W * 0.32, wr + bh * 0.62, L * 0.5 + 0.06), tail_mat)
@@ -293,7 +293,7 @@ static func apply_damage_visual(root: Node3D, damage: float) -> void:
 	if d < 0.05:
 		if root.has_meta("dents"):
 			root.set_meta("dents", [])
-			for key2 in ["chassis", "hood", "roof"]:
+			for key2: String in ["chassis", "hood", "roof"]:
 				if root.has_meta(key2):
 					_restore_mesh(root.get_meta(key2))
 		return
@@ -304,7 +304,7 @@ static func apply_damage_visual(root: Node3D, damage: float) -> void:
 			continue
 		done.append(zi)
 		var z: Dictionary = zones[zi]
-		for key in ["chassis", "hood", "roof"]:
+		for key: String in ["chassis", "hood", "roof"]:
 			if root.has_meta(key):
 				_dent_mesh(root.get_meta(key), z["p"], z["r"], z["depth"])
 	root.set_meta("dents", done)

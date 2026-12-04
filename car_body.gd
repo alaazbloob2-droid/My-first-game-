@@ -261,7 +261,7 @@ func _update_skids() -> void:
 	var fwd := forward()
 	var right := Vector3(fwd.z, 0.0, -fwd.x)
 	var rear := position - fwd * 1.6
-	for sgn in [-1.0, 1.0]:
+	for sgn: float in [-1.0, 1.0]:
 		var p := rear + right * sgn * 0.8
 		var mi: MeshInstance3D = skid_pool[skid_idx]
 		skid_idx = (skid_idx + 1) % skid_pool.size()

@@ -187,7 +187,7 @@ func _lattice_lines() -> Array:
 	var lines := []
 	for i in range(-4, 5):
 		lines.append(float(i) * 100.0)
-	for v in [-800.0, -600.0, 600.0, 800.0, -950.0, 950.0, -1150.0, 1150.0]:
+	for v: float in [-800.0, -600.0, 600.0, 800.0, -950.0, 950.0, -1150.0, 1150.0]:
 		if not lines.has(v):
 			lines.append(v)
 	lines.sort()
@@ -274,13 +274,13 @@ func _build_graph() -> void:
 			var xb: float = lattice[i + 1]
 			if _segment_exists_y(z, xa, xb):
 				_add_edge(Vector2(xa, z), Vector2(xb, z), false)
-	for sx in [-1.0, 1.0]:
+	for sx: float in [-1.0, 1.0]:
 		var chain: Array = []
 		for i in range(20):
 			chain.append(Vector2(950.0 * sx, -950.0 + 100.0 * i))
 		for i in range(chain.size() - 1):
 			_add_edge(chain[i], chain[i + 1], true)
-	for sz in [-1.0, 1.0]:
+	for sz: float in [-1.0, 1.0]:
 		var chain: Array = []
 		for i in range(20):
 			chain.append(Vector2(-950.0 + 100.0 * i, 950.0 * sz))
@@ -792,7 +792,7 @@ func _build_buildings() -> void:
 		var slope := atan2(rise, run)
 		var half := sqrt(run * run + rise * rise) + 0.5
 		var rot := Basis(Vector3.UP, float(r["ang"]))
-		for sgn in [-1.0, 1.0]:
+		for sgn: float in [-1.0, 1.0]:
 			var local_b := Basis(Vector3(1, 0, 0), sgn * slope).scaled(Vector3(float(r["w"]) + 1.5, 0.4, half))
 			var local_off := Vector3(0, rise * 0.5 + 0.2, sgn * run * 0.25)
 			var world_off := rot * local_off
@@ -1091,7 +1091,7 @@ func _build_water() -> void:
 	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(water)
 	for bz in Data.BRIDGE_ZS:
-		for sgn in [-1.0, 1.0]:
+		for sgn: float in [-1.0, 1.0]:
 			var wall := MeshInstance3D.new()
 			var wmesh := BoxMesh.new()
 			wmesh.size = Vector3(120.0, 1.3, 0.7)
@@ -1101,7 +1101,7 @@ func _build_water() -> void:
 			wmat.albedo_color = Color(0.55, 0.55, 0.58)
 			wall.material_override = wmat
 			add_child(wall)
-		for px in [725.0, 795.0]:
+		for px: float in [725.0, 795.0]:
 			var pillar := MeshInstance3D.new()
 			var pmm := BoxMesh.new()
 			pmm.size = Vector3(2.0, 8.0, 2.0)

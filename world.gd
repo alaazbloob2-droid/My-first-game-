@@ -35,6 +35,7 @@ var building_mat: ShaderMaterial
 var lamp_mat: ShaderMaterial
 var glow_mat: ShaderMaterial
 var road_mat: ShaderMaterial
+var water_mat: ShaderMaterial
 
 var garage_pos := Vector3(-150, 0, -150)
 var stadium_pos := Vector3(-250, 0, -250)
@@ -456,8 +457,8 @@ func collide_circle(p: Vector3, r: float) -> Dictionary:
 	var hit := false
 	var cx := int(floor(p.x / 50.0))
 	var cz := int(floor(p.z / 50.0))
-	for ox in [-1, 0, 1]:
-		for oz in [-1, 0, 1]:
+	for ox: int in [-1, 0, 1]:
+		for oz: int in [-1, 0, 1]:
 			var key := (cx + ox) * 10000 + (cz + oz)
 			if not building_grid.has(key):
 				continue

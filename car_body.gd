@@ -106,7 +106,7 @@ func _physics_process(delta: float) -> void:
 	var along := forward_speed()
 	var lateral_vec := vel - fwd * along
 	var surface_grip := world.grip_at(position.x, position.z)
-	var wet := get_meta("wet", 0.0)
+	var wet: float = float(get_meta("wet", 0.0))
 	surface_grip *= lerpf(1.0, 0.72, wet)
 	var offroad_slow := 1.0 if surface_grip > 0.9 else 0.85
 	var top: float = stats["top"] * perf_mult() * offroad_slow
@@ -146,7 +146,7 @@ func _physics_process(delta: float) -> void:
 		if handbrake_in and absf(along) > 4.0:
 			yaw_rate *= 1.5
 	yaw += yaw_rate * delta * 2.4
-	var grip := stats["grip"] * surface_grip
+	var grip: float = stats["grip"] * surface_grip
 	var lat_damp := 10.0 * grip
 	if handbrake_in:
 		lat_damp *= 0.28

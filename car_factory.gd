@@ -268,7 +268,7 @@ static func apply_damage_visual(root: Node3D, damage: float) -> void:
 	var d := clampf(damage, 0.0, 1.0)
 	var mat := chassis.material_override as StandardMaterial3D
 	if mat:
-		var base := mat.get_meta("base_color", mat.albedo_color)
+		var base: Color = mat.get_meta("base_color", mat.albedo_color)
 		if not mat.has_meta("base_color"):
 			mat.set_meta("base_color", mat.albedo_color)
 		mat.albedo_color = base.lerp(Color(0.12, 0.1, 0.09), d * 0.6)

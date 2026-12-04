@@ -15,8 +15,8 @@ var camera: Camera3D
 var rain_particles: CPUParticles3D
 
 var state := "menu"
-var traffic: Array = []
-var police_pool: Array = []
+var traffic: Array[AICar] = []
+var police_pool: Array[AICar] = []
 var wanted := 0
 var wanted_cool := 0.0
 var cop_spawn_timer := 0.0
@@ -46,7 +46,7 @@ var queued_marker: Dictionary = {}
 var checkpoint_node: Node3D = null
 var next_checkpoint_node: Node3D = null
 var marker_nodes: Array = []
-var rivals: Array = []
+var rivals: Array[AICar] = []
 var countdown := 0.0
 var free_roam_started := false
 
@@ -591,7 +591,7 @@ func quit_to_menu() -> void:
 		cop.set_physics_process(false)
 	for car in traffic:
 		car.visible = false
-		cop_set(cop, false)
+		cop_set(car, false)
 	Settings.save_game()
 	state = "menu"
 	ui.start_fade()
@@ -997,7 +997,7 @@ func add_heat(amount: float) -> void:
 func _resolve_car_collisions() -> void:
 	if player == null:
 		return
-	var all_cars: Array = []
+	var all_cars: Array[AICar] = []
 	for car in traffic:
 		all_cars.append(car)
 	for cop in police_pool:

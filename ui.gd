@@ -632,7 +632,7 @@ func _draw_results() -> void:
 	root.draw_rect(Rect2(0, 430 + oy, 1280, 3), COL_GOOD if won else COL_BAD)
 	_label_sh(Vector2(60, 478 + oy), "MISSION COMPLETE" if won else "MISSION FAILED", 34, COL_GOOD if won else COL_BAD)
 	var y := 528.0
-	var lines := results_data.get("lines", [])
+	var lines: Array = results_data.get("lines", [])
 	for i in range(int(min(lines.size(), 6))):
 		_label(Vector2(60, y + oy), String(lines[i][0]), 18, lines[i][1])
 		y += 30

@@ -1370,7 +1370,7 @@ func next_edge_choice(node_idx: int, from_dir: Vector2, prev_edge: int) -> int:
 			dir = -dir
 		candidates.append([e_idx, dir.dot(from_dir)])
 	candidates.sort_custom(func(a, b): return a[1] > b[1])
-	var pick := candidates[0]
+	var pick: Array = candidates[0]
 	if candidates.size() > 1 and randf() < 0.35:
 		pick = candidates[1]
 	return int(pick[0])

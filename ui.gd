@@ -114,9 +114,25 @@ func _lbl(text: String, size: int, col: Color = Color.WHITE) -> Label:
 	return l
 
 
-var nav_btns: Dictionary = {}
-var settings_tab := 0
-const NAV_ITEMS := ["PLAY", "ONLINE", "LOADOUT", "SETTINGS", "QUIT"]
+# ------------------------------------------------- Warzone-style menu
+# Anchored widgets over the live 3D scene: operative centre screen,
+# map chooser middle-left, mode + deploy bottom-right, loadout
+# bottom-left, settings top-right. Sub-pages open as side panels.
+
+var cur_panel: PanelContainer = null
+var preview_vp: SubViewport = null
+var preview_root: Node3D = null
+var preview_gun: Node3D = null
+var preview_yaw := 0.7
+var gs_wid := "ar"
+var gs_slot := "optic"
+var loadout_open := false
+var preview_nodes: Array = []
+var mode_row: HBoxContainer = null
+var map_col: VBoxContainer = null
+var bots_label: Label = null
+var deploy_sub: Label = null
+var loadout_chip: Label = null
 
 func _build_menu() -> void:
 	menu = Control.new()
@@ -127,365 +143,387 @@ func _build_menu() -> void:
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	menu.add_child(dim)
-	# top strip: thin accent line + logo block top-left
 	var strip := ColorRect.new()
 	strip.color = Color(ACCENT.r, ACCENT.g, ACCENT.b, 0.85)
 	strip.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	strip.offset_top = 0
 	strip.offset_bottom = 3
+	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	menu.add_child(strip)
 	var logo := VBoxContainer.new()
 	logo.position = Vector2(48, 26)
+	logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	menu.add_child(logo)
-	var t1 := _lbl("LOW-POLY", 46, ACCENT)
-	var t2 := _lbl("WARFARE", 46, Color.WHITE)
-	t2.position = Vector2(0, -14)
+	var t1 := _lbl("LOW-POLY", 42, ACCENT)
+	var t2 := _lbl("WARFARE", 42, Color.WHITE)
 	logo.add_child(t1)
 	logo.add_child(t2)
-	# left column: nav rail on top, career dossier below - one anchored
-	# container so they can never overlap at any window size
-	var left_col := VBoxContainer.new()
-	left_col.anchor_bottom = 1.0
-	left_col.offset_left = 48
-	left_col.offset_right = 348
-	left_col.offset_top = 150
-	left_col.offset_bottom = -44
-	left_col.add_theme_constant_override("separation", 14)
-	menu.add_child(left_col)
-	var rail := PanelContainer.new()
-	_panel_style(rail, Color(0.04, 0.05, 0.06, 0.86))
-	rail.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	left_col.add_child(rail)
-	btn_col = VBoxContainer.new()
-	btn_col.add_theme_constant_override("separation", 4)
-	rail.add_child(btn_col)
-	for item in NAV_ITEMS:
-		var b := _nav_btn(item)
-		btn_col.add_child(b)
-		nav_btns[item] = b
-	# career dossier fills the rest of the left column
-	career_card = PanelContainer.new()
-	_panel_style(career_card)
-	career_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	left_col.add_child(career_card)
-	# page header + single content panel (right side, never stacked)
-	menu_title = _lbl("", 34, Color.WHITE)
-	menu_title.position = Vector2(408, 44)
-	menu.add_child(menu_title)
-	menu_body = Control.new()
-	menu_body.set_anchors_preset(Control.PRESET_FULL_RECT)
-	menu_body.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	menu.add_child(menu_body)
-	# status line bottom-center
 	status_label = _lbl("", 14, TXT_DIM)
 	status_label.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	status_label.offset_left = 408
+	status_label.offset_left = 48
 	status_label.offset_top = -66
 	status_label.offset_right = -48
 	status_label.offset_bottom = -40
 	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	menu.add_child(status_label)
+	menu_title = _lbl("", 30, Color.WHITE)
+	menu_title.visible = false
+	menu.add_child(menu_title)
+	menu_body = Control.new()
+	menu_body.set_anchors_preset(Control.PRESET_FULL_RECT)
+	menu_body.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	menu.add_child(menu_body)
+	_make_preview()
 	menu_root()
 
-func _nav_btn(text: String) -> Button:
-	var b := Button.new()
-	b.text = text
-	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	b.custom_minimum_size = Vector2(270, 42)
-	b.focus_mode = Control.FOCUS_NONE
-	b.add_theme_font_size_override("font_size", 19)
-	b.add_theme_color_override("font_color", Color(0.85, 0.86, 0.88))
-	b.add_theme_color_override("font_hover_color", ACCENT)
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0, 0, 0, 0.0)
-	sb.set_content_margin_all(8)
-	sb.content_margin_left = 14
-	b.add_theme_stylebox_override("normal", sb)
-	var sbh := sb.duplicate()
-	sbh.bg_color = Color(1, 1, 1, 0.05)
-	b.add_theme_stylebox_override("hover", sbh)
-	var sbp := sb.duplicate()
-	sbp.bg_color = Color(1, 1, 1, 0.08)
-	b.add_theme_stylebox_override("pressed", sbp)
-	b.pressed.connect(func():
-		main.sfx.click()
-		_navigate(text))
-	return b
+# --- 3D gun preview viewport (shared by loadout + gunsmith) ------------
 
-func _highlight_nav(item: String) -> void:
-	for k in nav_btns:
-		var b: Button = nav_btns[k]
-		if k == item:
-			b.add_theme_color_override("font_color", ACCENT)
-			b.add_theme_stylebox_override("normal", _nav_active_style())
-		else:
-			b.add_theme_color_override("font_color", Color(0.85, 0.86, 0.88))
-			var sb := StyleBoxFlat.new()
-			sb.bg_color = Color(0, 0, 0, 0.0)
-			sb.set_content_margin_all(8)
-			sb.content_margin_left = 14
-			b.add_theme_stylebox_override("normal", sb)
+func _make_preview() -> void:
+	preview_vp = SubViewport.new()
+	preview_vp.size = Vector2i(760, 600)
+	preview_vp.own_world_3d = true
+	preview_vp.transparent_bg = true
+	preview_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	preview_vp.msaa_3d = Viewport.MSAA_2X
+	add_child(preview_vp)
+	preview_root = Node3D.new()
+	preview_vp.add_child(preview_root)
+	var env := WorldEnvironment.new()
+	var e := Environment.new()
+	e.background_mode = Environment.BG_COLOR
+	e.background_color = Color(0.02, 0.03, 0.04, 0.0)
+	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	e.ambient_light_color = Color(0.75, 0.78, 0.85)
+	e.ambient_light_energy = 0.9
+	e.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.environment = e
+	preview_root.add_child(env)
+	var key := DirectionalLight3D.new()
+	key.rotation_degrees = Vector3(-38, 35, 0)
+	key.light_energy = 1.5
+	preview_root.add_child(key)
+	var rim := DirectionalLight3D.new()
+	rim.rotation_degrees = Vector3(-15, -140, 0)
+	rim.light_energy = 0.7
+	rim.light_color = Color(0.75, 0.85, 1.0)
+	preview_root.add_child(rim)
+	var cam := Camera3D.new()
+	cam.fov = 30.0
+	preview_vp.add_child(cam)
+	cam.position = Vector3(0.0, 0.09, 0.62)
+	cam.look_at(Vector3(0, 0.0, 0))
 
-func _nav_active_style() -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.16, 0.12, 0.05, 0.9)
-	sb.border_color = ACCENT
-	sb.border_width_left = 3
-	sb.set_content_margin_all(8)
-	sb.content_margin_left = 14
-	return sb
+func _refresh_preview() -> void:
+	if preview_gun != null:
+		preview_gun.queue_free()
+		preview_gun = null
+	var s := Soldier.new()
+	var spec: Dictionary = s._build_weapon(gs_wid)
+	preview_gun = spec["root"]
+	preview_gun.scale = Vector3(1.55, 1.55, 1.55)
+	preview_root.add_child(preview_gun)
+	s.free()
 
-func _navigate(item: String) -> void:
-	match item:
-		"PLAY":
-			menu_play()
-		"ONLINE":
-			menu_online("both")
-		"LOADOUT":
-			menu_loadout()
-		"SETTINGS":
-			menu_settings()
-		"QUIT":
-			main.quit_game()
+func _preview_rect() -> TextureRect:
+	var tr := TextureRect.new()
+	tr.texture = preview_vp.get_texture()
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tr.anchor_left = 0.44
+	tr.anchor_right = 0.97
+	tr.anchor_top = 0.10
+	tr.anchor_bottom = 0.86
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return tr
 
-func menu_root() -> void:
+# --- anchored panel helper --------------------------------------------
+
+func _close_panel() -> void:
+	if cur_panel != null and is_instance_valid(cur_panel):
+		cur_panel.queue_free()
+	cur_panel = null
+	loadout_open = false
+	if preview_gun != null:
+		preview_gun.queue_free()
+		preview_gun = null
+	if preview_vp != null:
+		preview_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	for n in preview_nodes:
+		if is_instance_valid(n):
+			n.queue_free()
+	preview_nodes.clear()
 	_clear(menu_body)
-	menu.visible = true
-	_fill_career()
-	status_label.text = "Godot 4.2+  //  FIND MATCH plays offline vs bots  -  ONLINE hosts or joins ENet P2P (port 7070)"
-	menu_play()
 
-func _page(title: String) -> VBoxContainer:
-	_clear(menu_body)
-	menu_title.text = title
-	var p := PanelContainer.new()
-	_panel_style(p)
-	p.anchor_left = 0.285
-	p.anchor_right = 0.965
-	p.anchor_top = 0.135
-	p.anchor_bottom = 0.925
-	menu_body.add_child(p)
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	p.add_child(scroll)
+func _open_panel(a_left: float, title: String) -> VBoxContainer:
+	_close_panel()
+	cur_panel = PanelContainer.new()
+	_panel_style(cur_panel, Color(0.04, 0.05, 0.06, 0.93))
+	cur_panel.anchor_left = a_left
+	cur_panel.anchor_right = 0.975
+	cur_panel.anchor_top = 0.12
+	cur_panel.anchor_bottom = 0.92
+	menu.add_child(cur_panel)
 	var v := VBoxContainer.new()
-	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.add_theme_constant_override("separation", 10)
-	scroll.add_child(v)
+	cur_panel.add_child(v)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 12)
+	v.add_child(head)
+	head.add_child(_lbl(title, 26, ACCENT))
+	var sp := Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(sp)
+	head.add_child(_btn("BACK", menu_root, false))
+	var sep := HSeparator.new()
+	v.add_child(sep)
+	menu_title.text = title
 	return v
 
 func _section(parent: Control, text: String) -> void:
 	parent.add_child(_lbl(text, 16, ACCENT))
 
-func _fill_career() -> void:
-	_clear(career_card)
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 4)
-	career_card.add_child(v)
+# --- main dashboard -----------------------------------------------------
+
+func menu_root() -> void:
+	_close_panel()
+	menu_title.text = ""
+	status_label.text = "FIND MATCH plays offline vs bots  -  ONLINE hosts or joins ENet P2P  -  loadout edits apply instantly"
+	menu.visible = true
+	# top-right corner buttons
+	var tr := HBoxContainer.new()
+	tr.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	tr.offset_left = -560
+	tr.offset_right = -48
+	tr.offset_top = 30
+	tr.offset_bottom = 78
+	tr.alignment = BoxContainer.ALIGNMENT_END
+	tr.add_theme_constant_override("separation", 10)
+	menu.add_child(tr)
+	tr.add_child(_btn("ONLINE", menu_online_page, false))
+	tr.add_child(_btn("SETTINGS", menu_settings, false))
+	tr.add_child(_btn("QUIT", main.quit_game, false))
+	# middle-left: map chooser
+	var map_block := VBoxContainer.new()
+	map_block.anchor_top = 0.30
+	map_block.anchor_bottom = 0.68
+	map_block.offset_left = 48
+	map_block.offset_right = 330
+	map_block.add_theme_constant_override("separation", 8)
+	menu.add_child(map_block)
+	map_block.add_child(_lbl("DEPLOYMENT ZONE", 18, ACCENT))
+	map_col = VBoxContainer.new()
+	map_col.add_theme_constant_override("separation", 6)
+	map_block.add_child(map_col)
+	_fill_maps()
+	# bottom-left: career chip + loadout
+	var bl := VBoxContainer.new()
+	bl.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	bl.offset_left = 48
+	bl.offset_top = -238
+	bl.offset_right = 340
+	bl.offset_bottom = -84
+	bl.add_theme_constant_override("separation", 8)
+	menu.add_child(bl)
+	var chip := PanelContainer.new()
+	_panel_style(chip, Color(0.04, 0.05, 0.06, 0.80))
+	bl.add_child(chip)
+	var cv := VBoxContainer.new()
+	cv.add_theme_constant_override("separation", 2)
+	chip.add_child(cv)
 	var xp := int(Settings.getv("xp"))
 	var lvl := Data.level_of(xp)
-	var cur := Data.xp_for_level(lvl)
-	var nxt := Data.xp_for_level(lvl + 1)
-	v.add_child(_lbl(Settings.getv("nick"), 26, ACCENT))
-	v.add_child(_lbl("LEVEL %d  -  %s" % [lvl, Settings.rank_of(xp)], 15, Color.WHITE))
-	var bar := ProgressBar.new()
-	bar.min_value = 0
-	bar.max_value = maxi(nxt - cur, 1)
-	bar.value = xp - cur
-	bar.show_percentage = false
-	bar.custom_minimum_size = Vector2(0, 8)
-	v.add_child(bar)
-	v.add_child(_lbl("XP %d / %d" % [xp, nxt], 12, TXT_DIM))
-	var g := GridContainer.new()
-	g.columns = 4
-	g.add_theme_constant_override("h_separation", 24)
-	for pair in [["KILLS", Settings.getv("kills")], ["DEATHS", Settings.getv("deaths")], ["WINS", "%d/%d" % [Settings.getv("wins"), Settings.getv("matches")]], ["BEST STREAK", Settings.getv("best")]]:
-		var c := VBoxContainer.new()
-		c.add_child(_lbl(str(pair[1]), 20, Color.WHITE))
-		c.add_child(_lbl(pair[0], 10, TXT_DIM))
-		g.add_child(c)
-	v.add_child(g)
+	cv.add_child(_lbl("%s  -  LEVEL %d %s" % [Settings.getv("nick"), lvl, Settings.rank_of(xp)], 16, Color.WHITE))
+	cv.add_child(_lbl("K %d   D %d   WINS %d   BEST STREAK %d" % [int(Settings.getv("kills")), int(Settings.getv("deaths")), int(Settings.getv("wins")), int(Settings.getv("best"))], 12, TXT_DIM))
+	var lo := _btn("LOADOUT  +  GUNSMITH", menu_loadout, false)
+	lo.custom_minimum_size = Vector2(280, 48)
+	bl.add_child(lo)
+	loadout_chip = _lbl("", 12, TXT_DIM)
+	bl.add_child(loadout_chip)
+	_fill_loadout_chip()
+	# bottom-right: mode chooser + deploy
+	var br := VBoxContainer.new()
+	br.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	br.offset_left = -560
+	br.offset_right = -48
+	br.offset_top = -330
+	br.offset_bottom = -48
+	br.add_theme_constant_override("separation", 8)
+	menu.add_child(br)
+	br.add_child(_lbl("OPERATION", 18, ACCENT))
+	mode_row = HBoxContainer.new()
+	mode_row.add_theme_constant_override("separation", 8)
+	br.add_child(mode_row)
+	_fill_modes()
+	var setup := HBoxContainer.new()
+	setup.add_theme_constant_override("separation", 18)
+	br.add_child(setup)
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 8)
+	setup.add_child(hb)
+	hb.add_child(_lbl("BOTS", 14, TXT_DIM))
+	var bs := HSlider.new()
+	bs.min_value = 1
+	bs.max_value = 11
+	bs.step = 1
+	bs.value = int(Settings.getv("bots"))
+	bs.custom_minimum_size = Vector2(160, 22)
+	bots_label = _lbl(str(bs.value), 14, Color.WHITE)
+	bs.value_changed.connect(func(val: float):
+		Settings.setk("bots", int(val))
+		bots_label.text = str(val))
+	hb.add_child(bs)
+	hb.add_child(bots_label)
+	var dc := _choices_row_rb(["RECRUIT", "REGULAR", "VETERAN"], int(Settings.getv("difficulty")), func(i: int):
+		Settings.setk("difficulty", i))
+	setup.add_child(dc)
+	var go := _btn("DEPLOY", func(): main.start_offline(), true)
+	go.custom_minimum_size = Vector2(0, 64)
+	go.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	br.add_child(go)
+	deploy_sub = _lbl("", 13, TXT_DIM)
+	deploy_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	br.add_child(deploy_sub)
+	_update_deploy_sub()
 
-# ---------------------------------------------------------------- pages
-
-func _card(txt: String, sub: String, sel: bool, cb: Callable) -> Button:
-	var b := Button.new()
-	b.custom_minimum_size = Vector2(0, 64)
-	b.focus_mode = Control.FOCUS_NONE
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.20, 0.14, 0.06, 0.95) if sel else PANEL_2
-	sb.border_color = ACCENT if sel else Color(1, 1, 1, 0.12)
-	sb.set_border_width_all(1)
-	sb.set_content_margin_all(10)
-	b.add_theme_stylebox_override("normal", sb)
-	b.add_theme_stylebox_override("hover", sb.duplicate())
-	b.add_theme_stylebox_override("pressed", sb.duplicate())
-	var vb := VBoxContainer.new()
-	vb.set_anchors_preset(Control.PRESET_FULL_RECT)
-	vb.offset_left = 12
-	vb.offset_top = 6
-	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	b.add_child(vb)
-	vb.add_child(_lbl(txt, 16, Color.WHITE if sel else Color(0.85, 0.86, 0.88)))
-	vb.add_child(_lbl(sub, 11, TXT_DIM))
-	b.pressed.connect(func():
-		main.sfx.click()
-		cb.call())
-	return b
-
-func _row(parent: Control, label: String) -> HBoxContainer:
+func _choices_row_rb(opts: Array, idx: int, cb: Callable) -> HBoxContainer:
 	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 14)
-	parent.add_child(h)
-	var l := _lbl(label, 16, TXT_DIM)
-	l.custom_minimum_size = Vector2(190, 0)
-	h.add_child(l)
-	return h
-
-func _slider(parent: Control, label: String, key: String, lo: float, hi: float, step: float, fmt: Callable = Callable()) -> void:
-	var h := _row(parent, label)
-	var s := HSlider.new()
-	s.min_value = lo
-	s.max_value = hi
-	s.step = step
-	s.value = float(Settings.getv(key))
-	s.custom_minimum_size = Vector2(240, 24)
-	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	h.add_child(s)
-	var val := _lbl(str(s.value), 15, Color.WHITE)
-	val.custom_minimum_size = Vector2(80, 0)
-	h.add_child(val)
-	s.value_changed.connect(func(v: float):
-		Settings.setk(key, v)
-		main.on_setting(key)
-		val.text = fmt.call(v) if fmt.is_valid() else str(v))
-
-func _toggle(parent: Control, label: String, key: String) -> void:
-	var h := _row(parent, label)
-	var c := CheckButton.new()
-	c.button_pressed = bool(Settings.getv(key))
-	c.toggled.connect(func(on: bool):
-		Settings.setk(key, on)
-		main.on_setting(key))
-	h.add_child(c)
-
-func _choices(parent: Control, label: String, opts: Array, idx: int, cb: Callable) -> void:
-	var h := _row(parent, label)
-	_choices_row(h, opts, idx, cb)
-
-func _choices_row(h: HBoxContainer, opts: Array, idx: int, cb: Callable) -> void:
+	h.add_theme_constant_override("separation", 6)
+	h.add_child(_lbl("DIFFICULTY", 14, TXT_DIM))
 	for i in opts.size():
 		var b := _btn(str(opts[i]), func(): cb.call(i), false)
-		b.custom_minimum_size = Vector2(130, 36)
+		b.custom_minimum_size = Vector2(96, 30)
+		b.add_theme_font_size_override("font_size", 13)
 		if i == idx:
 			b.modulate = ACCENT
 		h.add_child(b)
+	return h
 
-func menu_play() -> void:
-	main.sfx.open()
-	_highlight_nav("PLAY")
-	var v := _page("PLAY  //  OFFLINE VS BOTS")
-	_section(v, "GAME MODE")
-	var mrow := HBoxContainer.new()
-	mrow.add_theme_constant_override("separation", 12)
-	mrow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	v.add_child(mrow)
-	var midx: int = Data.MODE_ORDER.find(str(Settings.getv("mode")))
-	for i in Data.MODE_ORDER.size():
-		var mk: String = Data.MODE_ORDER[i]
-		var md: Dictionary = Data.MODES[mk]
-		mrow.add_child(_card(str(md["name"]), str(md["desc"]), i == midx, func():
-			Settings.setk("mode", Data.MODE_ORDER[Data.MODE_ORDER.find(mk)])
-			menu_play()))
-	_section(v, "MAP")
-	var arow := HBoxContainer.new()
-	arow.add_theme_constant_override("separation", 12)
-	arow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	v.add_child(arow)
-	var pidx: int = Data.MAP_ORDER.find(str(Settings.getv("map")))
-	for i in Data.MAP_ORDER.size():
-		var mpk: String = Data.MAP_ORDER[i]
+func _fill_maps() -> void:
+	_clear(map_col)
+	var sel: String = str(Settings.getv("map"))
+	for mpk in Data.MAP_ORDER:
 		var mpd: Dictionary = Data.MAPS[mpk]
-		arow.add_child(_card(str(mpd["name"]), str(mpd["desc"]), i == pidx, func():
-			Settings.setk("map", Data.MAP_ORDER[Data.MAP_ORDER.find(mpk)])
-			menu_play()))
-	var h := _row(v, "BOTS")
-	var s := HSlider.new()
-	s.min_value = 1
-	s.max_value = 11
-	s.step = 1
-	s.value = int(Settings.getv("bots"))
-	s.custom_minimum_size = Vector2(240, 24)
-	h.add_child(s)
-	var bv := _lbl(str(s.value), 15)
-	h.add_child(bv)
-	s.value_changed.connect(func(val: float):
-		Settings.setk("bots", int(val))
-		bv.text = str(val))
-	_choices(v, "DIFFICULTY", ["RECRUIT", "REGULAR", "VETERAN"], int(Settings.getv("difficulty")), func(i: int):
-		Settings.setk("difficulty", i)
-		menu_play())
-	var spacer := Control.new()
-	spacer.custom_minimum_size = Vector2(0, 14)
-	v.add_child(spacer)
-	var brow := HBoxContainer.new()
-	v.add_child(brow)
-	var go := _btn("DEPLOY", func(): main.start_offline(), true)
-	go.custom_minimum_size = Vector2(320, 58)
-	brow.add_child(go)
+		var keep_w: String = str(mpk)
+		map_col.add_child(_card(str(mpd["name"]), str(mpd["desc"]), keep_w == sel, func():
+			Settings.setk("map", Data.MAP_ORDER[Data.MAP_ORDER.find(keep_w)])
+			main.sfx.click()
+			_fill_maps()
+			_update_deploy_sub()))
+
+func _fill_modes() -> void:
+	_clear(mode_row)
+	var sel: String = str(Settings.getv("mode"))
+	for mk in Data.MODE_ORDER:
+		var md: Dictionary = Data.MODES[mk]
+		var keep_m: String = str(mk)
+		var c := _card(str(md["name"]), str(md["desc"]), keep_m == sel, func():
+			Settings.setk("mode", Data.MODE_ORDER[Data.MODE_ORDER.find(keep_m)])
+			main.sfx.click()
+			_fill_modes()
+			_update_deploy_sub())
+		c.custom_minimum_size = Vector2(160, 64)
+		mode_row.add_child(c)
+
+func _update_deploy_sub() -> void:
+	if deploy_sub == null:
+		return
+	var md: Dictionary = Data.MODES[str(Settings.getv("mode"))]
+	deploy_sub.text = "%s  -  %s  -  %d bots  -  first to %d" % [str(Data.MAPS[str(Settings.getv("map"))]["name"]), str(md["name"]), int(Settings.getv("bots")), int(md["limit"])]
+
+func _fill_loadout_chip() -> void:
+	if loadout_chip == null:
+		return
+	var pw: Dictionary = Data.WEAPONS[str(Settings.getv("pri"))]
+	var sw: Dictionary = Data.WEAPONS[str(Settings.getv("sec"))]
+	loadout_chip.text = "%s  +  %s" % [str(pw["name"]), str(sw["name"])]
+
+# --- loadout / gunsmith --------------------------------------------------
 
 func menu_loadout() -> void:
 	main.sfx.open()
-	_highlight_nav("LOADOUT")
-	var v := _page("LOADOUT  //  CREATE A CLASS")
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 20)
-	h.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	v.add_child(h)
-	for kind in [["PRIMARY", Data.PRIMARIES, "pri"], ["SECONDARY", Data.SECONDARIES, "sec"]]:
-		var col := VBoxContainer.new()
-		col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		h.add_child(col)
-		_section(col, str(kind[0]))
-		for w in kind[1]:
-			var d: Dictionary = Data.WEAPONS[w]
-			var sel: bool = str(Settings.getv(kind[2])) == w
-			var b := Button.new()
-			b.custom_minimum_size = Vector2(0, 60)
-			b.focus_mode = Control.FOCUS_NONE
-			var sb := StyleBoxFlat.new()
-			sb.bg_color = Color(0.20, 0.14, 0.06, 0.95) if sel else PANEL_2
-			sb.border_color = ACCENT if sel else Color(1, 1, 1, 0.12)
-			sb.set_border_width_all(1)
-			sb.set_content_margin_all(10)
-			b.add_theme_stylebox_override("normal", sb)
-			b.add_theme_stylebox_override("hover", sb.duplicate())
-			b.add_theme_stylebox_override("pressed", sb.duplicate())
-			var vb := VBoxContainer.new()
-			vb.set_anchors_preset(Control.PRESET_FULL_RECT)
-			vb.offset_left = 12
-			vb.offset_top = 5
-			vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			b.add_child(vb)
-			vb.add_child(_lbl(str(d["name"]) + ("   -  EQUIPPED" if sel else ""), 16, Color.WHITE if sel else Color(0.8, 0.81, 0.83)))
-			vb.add_child(_lbl("%s  -  DMG %d  -  %d RPM  -  MAG %d" % [d["cls"], int(d["dmg"] * (1 + (float(d["pellets"]) - 1) * 0.6)), int(d["rpm"]), int(d["mag"])], 11, TXT_DIM))
-			var ww: String = str(w)
-			var kk: String = str(kind[2])
-			b.pressed.connect(func():
-				main.sfx.click()
-				Settings.setk(kk, ww)
-				menu_loadout())
-			col.add_child(b)
-	# stat readout for the selected primary
-	var pw: Dictionary = Data.WEAPONS[str(Settings.getv("pri"))]
-	var sw: Dictionary = Data.WEAPONS[str(Settings.getv("sec"))]
-	v.add_child(_lbl("SELECTED:  %s (%s)   +   %s (%s)" % [pw["name"], pw["cls"], sw["name"], sw["cls"]], 15, Color.WHITE))
+	gs_wid = str(Settings.getv("pri"))
+	_fill_loadout_panel()
+
+func _fill_loadout_panel() -> void:
+	loadout_open = true
+	var v := _open_panel_left(0.02, 0.40, "LOADOUT")
+	var prev := _preview_rect()
+	menu.add_child(prev)
+	preview_nodes.append(prev)
+	var cap := _lbl("", 16, Color.WHITE)
+	cap.anchor_left = 0.44
+	cap.anchor_right = 0.97
+	cap.anchor_top = 0.87
+	cap.anchor_bottom = 0.92
+	cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	menu.add_child(cap)
+	preview_nodes.append(cap)
+	var prim: String = str(Settings.getv("pri"))
+	_section(v, "PRIMARY")
+	for w in Data.PRIMARIES:
+		var d: Dictionary = Data.WEAPONS[w]
+		var keep_w: String = str(w)
+		v.add_child(_card(str(d["name"]), str(d["cls"]), keep_w == prim, func():
+			Settings.setk("pri", Data.PRIMARIES[Data.PRIMARIES.find(keep_w)])
+			gs_wid = keep_w
+			main.sfx.click()
+			main.refresh_menu_actor()
+			_fill_loadout_panel()
+			_fill_loadout_chip()))
+	var sec: String = str(Settings.getv("sec"))
+	_section(v, "SECONDARY")
+	for w in Data.SECONDARIES:
+		var d2: Dictionary = Data.WEAPONS[w]
+		var keep_s: String = str(w)
+		v.add_child(_card(str(d2["name"]), str(d2["cls"]), keep_s == sec, func():
+			Settings.setk("sec", Data.SECONDARIES[Data.SECONDARIES.find(keep_s)])
+			main.sfx.click()
+			_fill_loadout_panel()
+			_fill_loadout_chip()))
+	var gs := _btn("GUNSMITH  -  MODIFY  " + str(Data.WEAPONS[gs_wid]["name"]), menu_gunsmith, false)
+	gs.custom_minimum_size = Vector2(0, 50)
+	v.add_child(gs)
+	_show_loadout_stats(v, gs_wid)
+	_refresh_preview()
+	preview_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_update_preview_caption(cap)
+
+func _open_panel_left(a_left: float, a_right: float, title: String) -> VBoxContainer:
+	_close_panel()
+	cur_panel = PanelContainer.new()
+	_panel_style(cur_panel, Color(0.04, 0.05, 0.06, 0.93))
+	cur_panel.anchor_left = a_left
+	cur_panel.anchor_right = a_right
+	cur_panel.anchor_top = 0.12
+	cur_panel.anchor_bottom = 0.92
+	menu.add_child(cur_panel)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	cur_panel.add_child(v)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 12)
+	v.add_child(head)
+	head.add_child(_lbl(title, 26, ACCENT))
+	var sp := Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(sp)
+	head.add_child(_btn("DONE", menu_root, false))
+	v.add_child(HSeparator.new())
+	menu_title.text = title
+	return v
+
+func _update_preview_caption(cap: Label) -> void:
+	var d: Dictionary = Settings.weapon_stats(gs_wid)
+	cap.text = "%s  -  %s" % [str(d["name"]), str(d["cls"])]
+
+func _show_loadout_stats(v: VBoxContainer, wid: String) -> void:
+	var d: Dictionary = Settings.weapon_stats(wid)
 	var g := GridContainer.new()
 	g.columns = 2
 	g.add_theme_constant_override("h_separation", 40)
 	g.add_theme_constant_override("v_separation", 6)
 	v.add_child(g)
-	for stat in [["DAMAGE", float(pw["dmg"]) / 32.0], ["FIRE RATE", float(pw["rpm"]) / 900.0], ["RANGE", float(pw["range"]) / 400.0], ["MAG SIZE", float(pw["mag"]) / 100.0]]:
+	for stat in [["DAMAGE", float(d["dmg"]) / 32.0], ["FIRE RATE", float(d["rpm"]) / 900.0], ["RANGE", float(d["range"]) / 400.0], ["MAG SIZE", float(d["mag"]) / 100.0]]:
 		var hh := HBoxContainer.new()
 		hh.add_theme_constant_override("separation", 10)
 		g.add_child(hh)
@@ -495,13 +533,80 @@ func menu_loadout() -> void:
 		bar.max_value = 1
 		bar.value = clampf(float(stat[1]), 0.05, 1.0)
 		bar.show_percentage = false
-		bar.custom_minimum_size = Vector2(220, 12)
+		bar.custom_minimum_size = Vector2(180, 12)
 		hh.add_child(bar)
+
+func menu_gunsmith() -> void:
+	main.sfx.open()
+	var v := _open_panel_left(0.02, 0.40, "GUNSMITH  -  " + str(Data.WEAPONS[gs_wid]["name"]))
+	var prev := _preview_rect()
+	menu.add_child(prev)
+	preview_nodes.append(prev)
+	var cap := _lbl("", 16, Color.WHITE)
+	cap.anchor_left = 0.44
+	cap.anchor_right = 0.97
+	cap.anchor_top = 0.87
+	cap.anchor_bottom = 0.92
+	cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	menu.add_child(cap)
+	preview_nodes.append(cap)
+	_update_preview_caption(cap)
+	# weapon switch strip
+	var wstrip := HBoxContainer.new()
+	wstrip.add_theme_constant_override("separation", 6)
+	v.add_child(wstrip)
+	for w in [str(Settings.getv("pri")), str(Settings.getv("sec"))]:
+		var keep_w: String = str(w)
+		var b := _btn(str(Data.WEAPONS[w]["name"]), func():
+			gs_wid = keep_w
+			main.sfx.click()
+			menu_gunsmith(), false)
+		b.custom_minimum_size = Vector2(0, 34)
+		b.add_theme_font_size_override("font_size", 12)
+		if keep_w == gs_wid:
+			b.modulate = ACCENT
+		wstrip.add_child(b)
+	v.add_child(HSeparator.new())
+	# slot tabs
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 6)
+	v.add_child(tabs)
+	for slot in Data.ATT_SLOTS:
+		var keep_slot: String = str(slot)
+		var tb := _btn(str(slot.to_upper()), func():
+			gs_slot = keep_slot
+			main.sfx.click()
+			menu_gunsmith(), false)
+		tb.custom_minimum_size = Vector2(0, 30)
+		tb.add_theme_font_size_override("font_size", 12)
+		if keep_slot == gs_slot:
+			tb.modulate = ACCENT
+		tabs.add_child(tb)
+	v.add_child(HSeparator.new())
+	# current attachment options
+	var slot_def: Dictionary = Data.ATTACHMENTS[gs_slot]
+	for key in slot_def["order"]:
+		var a: Dictionary = slot_def[key]
+		if not Settings.fits(gs_wid, gs_slot, str(key)):
+			continue
+		var cur: String = Settings.att(gs_wid, gs_slot)
+		var keep_key: String = str(key)
+		v.add_child(_card(str(a["name"]), str(a["desc"]) + ("   -  EQUIPPED" if keep_key == cur else ""), keep_key == cur, func():
+			Settings.set_att(gs_wid, gs_slot, keep_key)
+			main.sfx.click()
+			main.refresh_menu_actor()
+			menu_gunsmith()))
+	v.add_child(_lbl("Modifications apply to both online and offline matches.", 12, TXT_DIM))
+	_refresh_preview()
+	preview_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+
+# --- settings ------------------------------------------------------------
+
+var settings_tab := 0
 
 func menu_settings() -> void:
 	main.sfx.open()
-	_highlight_nav("SETTINGS")
-	var v := _page("SETTINGS")
+	var v := _open_panel(0.60, "SETTINGS")
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", 8)
 	v.add_child(tabs)
@@ -565,16 +670,16 @@ func menu_settings() -> void:
 				kb.custom_minimum_size = Vector2(150, 32)
 				hk.add_child(kb)
 
-func menu_online(kind: String) -> void:
+# --- online --------------------------------------------------------------
+
+func menu_online_page() -> void:
 	main.sfx.open()
-	_highlight_nav("ONLINE")
-	var v := _page("ONLINE  //  PRIVATE MATCH")
+	var v := _open_panel(0.58, "ONLINE  -  PRIVATE MATCH")
 	status_label.text = "Host opens UDP 7070 (UPnP auto-forward). Friends join by IP - same wifi works with the LAN address."
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 24)
 	h.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.add_child(h)
-	# host column (left)
 	var host_col := VBoxContainer.new()
 	host_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(host_col)
@@ -587,7 +692,6 @@ func menu_online(kind: String) -> void:
 	go.custom_minimum_size = Vector2(320, 56)
 	host_col.add_child(go)
 	host_col.add_child(_lbl("After the lobby opens your public IP is shown in the status line - send it to your friends.", 12, TXT_DIM))
-	# join column (right)
 	var join_col := VBoxContainer.new()
 	join_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(join_col)
@@ -602,6 +706,83 @@ func menu_online(kind: String) -> void:
 	go2.custom_minimum_size = Vector2(320, 56)
 	join_col.add_child(go2)
 	join_col.add_child(_lbl("Both players must run the SAME version of the game. The host picks the map and mode.", 12, TXT_DIM))
+
+# --- shared widgets ------------------------------------------------------
+
+func _card(txt: String, sub: String, sel: bool, cb: Callable) -> Button:
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(0, 64)
+	b.focus_mode = Control.FOCUS_NONE
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.20, 0.14, 0.06, 0.95) if sel else PANEL_2
+	sb.border_color = ACCENT if sel else Color(1, 1, 1, 0.12)
+	sb.set_border_width_all(1)
+	sb.set_content_margin_all(10)
+	b.add_theme_stylebox_override("normal", sb)
+	var sbh := sb.duplicate()
+	sbh.bg_color = Color(0.16, 0.12, 0.06, 0.95)
+	sbh.border_color = ACCENT
+	b.add_theme_stylebox_override("hover", sbh)
+	b.add_theme_stylebox_override("pressed", sb.duplicate())
+	var vb := VBoxContainer.new()
+	vb.set_anchors_preset(Control.PRESET_FULL_RECT)
+	vb.offset_left = 12
+	vb.offset_top = 6
+	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(vb)
+	vb.add_child(_lbl(txt, 16, Color.WHITE if sel else Color(0.85, 0.86, 0.88)))
+	vb.add_child(_lbl(sub, 11, TXT_DIM))
+	b.pressed.connect(func():
+		cb.call())
+	return b
+
+func _row(parent: Control, label: String) -> HBoxContainer:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 14)
+	parent.add_child(h)
+	var l := _lbl(label, 16, TXT_DIM)
+	l.custom_minimum_size = Vector2(190, 0)
+	h.add_child(l)
+	return h
+
+func _slider(parent: Control, label: String, key: String, lo: float, hi: float, step: float, fmt: Callable = Callable()) -> void:
+	var h := _row(parent, label)
+	var s := HSlider.new()
+	s.min_value = lo
+	s.max_value = hi
+	s.step = step
+	s.value = float(Settings.getv(key))
+	s.custom_minimum_size = Vector2(240, 24)
+	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(s)
+	var val := _lbl(str(s.value), 15, Color.WHITE)
+	val.custom_minimum_size = Vector2(80, 0)
+	h.add_child(val)
+	s.value_changed.connect(func(v: float):
+		Settings.setk(key, v)
+		main.on_setting(key)
+		val.text = fmt.call(v) if fmt.is_valid() else str(v))
+
+func _toggle(parent: Control, label: String, key: String) -> void:
+	var h := _row(parent, label)
+	var c := CheckButton.new()
+	c.button_pressed = bool(Settings.getv(key))
+	c.toggled.connect(func(on: bool):
+		Settings.setk(key, on)
+		main.on_setting(key))
+	h.add_child(c)
+
+func _choices(parent: Control, label: String, opts: Array, idx: int, cb: Callable) -> void:
+	var h := _row(parent, label)
+	_choices_row(h, opts, idx, cb)
+
+func _choices_row(h: HBoxContainer, opts: Array, idx: int, cb: Callable) -> void:
+	for i in opts.size():
+		var b := _btn(str(opts[i]), func(): cb.call(i), false)
+		b.custom_minimum_size = Vector2(130, 36)
+		if i == idx:
+			b.modulate = ACCENT
+		h.add_child(b)
 
 func _clear(n: Node) -> void:
 	for c in n.get_children():
@@ -942,6 +1123,9 @@ func _process(delta: float) -> void:
 		hit_t -= delta
 	if hurt_t > 0.0:
 		hurt_t -= delta
+	if loadout_open and preview_gun != null and is_instance_valid(preview_gun):
+		preview_yaw += delta * 0.55
+		preview_gun.rotation.y = preview_yaw
 	if not hud.visible or main == null or main.state != main.ST_PLAY:
 		return
 	var me = main.me
@@ -1027,16 +1211,34 @@ func _on_draw() -> void:
 		col2.a = al
 		for off in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
 			draw_layer.draw_line(c + off * g, c + off * (g + 7.0), col2, w)
-	# scope overlay - realistic tube: black outside the lens circle,
-	# inner shadow ring, lens tint, mil-dot reticle
+	# scope overlay - picture-in-picture: the zoomed SubViewport is drawn
+	# ONLY inside the lens circle; the world outside stays unzoomed.
 	if scope_on:
 		var c2 := vp * 0.5
-		var r := minf(vp.x, vp.y) * 0.44
+		var r := minf(vp.x, vp.y) * 0.46
 		var dmax := 0.0
 		for corner in [Vector2.ZERO, Vector2(vp.x, 0), Vector2(0, vp.y), vp]:
 			dmax = maxf(dmax, (corner - c2).length())
+		var seg := 56
+		# lens image
+		var tex: Texture2D = null
+		if main.scope_vp != null and is_instance_valid(main.scope_vp):
+			tex = main.scope_vp.get_texture()
+		if tex != null:
+			var lens_pts := PackedVector2Array()
+			var lens_uvs := PackedVector2Array()
+			var lens_cols := PackedColorArray()
+			for i in seg + 1:
+				var a := TAU * float(i) / float(seg)
+				var dir := Vector2(cos(a), sin(a))
+				lens_pts.append(c2 + dir * r)
+				lens_uvs.append(Vector2(0.5, 0.5) + dir * 0.5)
+				lens_cols.append(Color(1, 1, 1, 1))
+			draw_layer.draw_polygon(lens_pts, lens_cols, lens_uvs, tex)
+		else:
+			draw_layer.draw_circle(c2, r, Color(0.02, 0.03, 0.03))
+		# black tube outside the lens
 		var black := Color(0.012, 0.012, 0.014, 1.0)
-		var seg := 48
 		var ro := dmax * 1.05
 		var pts_in: Array = []
 		var pts_out: Array = []
@@ -1047,11 +1249,13 @@ func _on_draw() -> void:
 		for i in seg:
 			var quad: PackedVector2Array = [pts_in[i], pts_out[i], pts_out[i + 1], pts_in[i + 1]]
 			draw_layer.draw_polygon(quad, PackedColorArray([black, black, black, black]))
-		draw_layer.draw_circle(c2, r, Color(0.03, 0.045, 0.04, 0.05))
-		draw_layer.draw_arc(c2, r - 1.0, 0.0, TAU, 72, Color(0.02, 0.02, 0.02, 0.9), 5.0)
-		draw_layer.draw_arc(c2, r * 0.965, 0.0, TAU, 72, Color(0.02, 0.02, 0.02, 0.45), 10.0)
-		draw_layer.draw_arc(c2, r * 0.90, 0.0, TAU, 72, Color(0.02, 0.02, 0.02, 0.22), 16.0)
-		draw_layer.draw_arc(c2, r - 2.0, 0.0, TAU, 72, Color(0.38, 0.44, 0.42, 0.30), 1.6)
+		# glass shading: vignette, glare, rim light
+		draw_layer.draw_arc(c2, r - 1.0, 0.0, TAU, 72, Color(0.01, 0.01, 0.012, 0.85), 6.0)
+		draw_layer.draw_arc(c2, r * 0.94, 0.0, TAU, 72, Color(0.0, 0.0, 0.0, 0.35), r * 0.055)
+		draw_layer.draw_arc(c2, r * 0.985, 0.0, TAU, 72, Color(0.45, 0.55, 0.58, 0.28), 1.8)
+		draw_layer.draw_arc(c2, r * 0.80, -2.4, -0.9, 24, Color(0.85, 0.95, 1.0, 0.07), r * 0.10)
+		draw_layer.draw_arc(c2, r * 0.62, -2.1, -1.4, 16, Color(0.9, 0.97, 1.0, 0.05), r * 0.05)
+		# mil-dot reticle
 		var ret := Color(0.02, 0.02, 0.02, 0.95)
 		draw_layer.draw_line(c2 + Vector2(-r, 0), c2 + Vector2(r, 0), ret, 1.6)
 		draw_layer.draw_line(c2 + Vector2(0, -r), c2 + Vector2(0, r), ret, 1.6)
@@ -1063,12 +1267,38 @@ func _on_draw() -> void:
 			draw_layer.draw_circle(c2 + Vector2(-md, 0), 2.2, ret)
 			draw_layer.draw_circle(c2 + Vector2(md, 0), 2.2, ret)
 			draw_layer.draw_circle(c2 + Vector2(0, md), 2.2, ret)
-			var tk := md
-			draw_layer.draw_line(c2 + Vector2(-7, tk), c2 + Vector2(7, tk), ret, 1.2)
+			draw_layer.draw_line(c2 + Vector2(-7, md), c2 + Vector2(7, md), ret, 1.2)
 		draw_layer.draw_circle(c2, 1.4, ret)
+	# modern compass strip (top center)
+	if me.alive and not scope_on:
+		_draw_compass(me, vp)
 	# minimap
 	if bool(Settings.getv("minimap")):
 		_draw_minimap(me)
+
+func _draw_compass(me, vp: Vector2) -> void:
+	var band_w := 460.0
+	var cy := 26.0
+	var cx := vp.x * 0.5
+	var heading := wrapf(rad_to_deg(-me.yaw), 0.0, 360.0)
+	draw_layer.draw_rect(Rect2(cx - band_w * 0.5 - 30.0, cy - 16.0, band_w + 60.0, 32.0), Color(0.03, 0.04, 0.05, 0.55))
+	draw_layer.draw_rect(Rect2(cx - band_w * 0.5 - 30.0, cy - 16.0, band_w + 60.0, 32.0), Color(1, 1, 1, 0.12), false, 1.0)
+	draw_layer.draw_rect(Rect2(cx - 1.0, cy - 18.0, 2.0, 6.0), Color(ACCENT.r, ACCENT.g, ACCENT.b, 0.95))
+	var names := {0.0: "N", 45.0: "NE", 90.0: "E", 135.0: "SE", 180.0: "S", 225.0: "SW", 270.0: "W", 315.0: "NW"}
+	for d in range(-60, 75, 15):
+		var deg := wrapf(heading + float(d), 0.0, 360.0)
+		var snapped := roundf(deg / 15.0) * 15.0
+		var diff := wrapf(snapped - heading, -180.0, 180.0)
+		if absf(diff) > 65.0:
+			continue
+		var x := cx + diff / 65.0 * band_w * 0.5
+		var big := is_equal_approx(fmod(snapped, 45.0), 0.0)
+		var col := Color(1, 1, 1, 0.9) if big else Color(1, 1, 1, 0.4)
+		draw_layer.draw_line(Vector2(x, cy + (2.0 if big else 7.0)), Vector2(x, cy + 12.0), col, 1.5 if big else 1.0)
+		if big:
+			draw_layer.draw_string(ThemeDB.fallback_font, Vector2(x - 8.0, cy - 3.0), str(names[snapped]), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, col)
+	var hd := str(int(roundf(heading))) + "°"
+	draw_layer.draw_string(ThemeDB.fallback_font, Vector2(cx + band_w * 0.5 + 38.0, cy + 5.0), hd, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(ACCENT.r, ACCENT.g, ACCENT.b, 0.95))
 
 func _draw_minimap(me) -> void:
 	var origin := Vector2(16, 16)

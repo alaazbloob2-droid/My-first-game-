@@ -176,9 +176,10 @@ func _sky() -> void:
 	sun.light_color = pal["sun"]
 	sun.light_energy = float(pal["energy"])
 	sun.shadow_enabled = bool(Settings.getv("shadows"))
-	sun.directional_shadow_max_distance = 120.0
-	sun.directional_shadow_fade_start = 0.85
-	sun.shadow_blur = 1.2
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	sun.directional_shadow_max_distance = 110.0
+	sun.directional_shadow_fade_start = 0.8
+	sun.shadow_blur = 1.4
 	add_child(sun)
 
 func apply_quality() -> void:

@@ -49,6 +49,10 @@ var grenades := []
 var pause_layer: CanvasLayer
 var menu_cam: Camera3D
 var orbit_t := 0.0
+var menu_actor: Soldier
+var scope_vp: SubViewport
+var scope_cam: Camera3D
+var scope_active := false
 var local_stats := {"kills": 0, "deaths": 0, "best": 0, "caps": 0, "xp": 0}
 var used_streaks := {}       # pid -> Array of used streak indices this life
 var host_public_ip := ""
@@ -77,6 +81,7 @@ func _ready() -> void:
 	world.name = "World"
 	add_child(world)
 	match_seed = int(Time.get_unix_time_from_system()) % 1000000 + 7
+	_make_scope_viewport()
 	world.build(match_seed, str(Settings.getv("map")), str(Settings.getv("mode")))
 	_enter_menu()
 	multiplayer.peer_connected.connect(_on_peer_connected)
@@ -131,11 +136,66 @@ func _enter_menu() -> void:
 	world.build(match_seed, str(Settings.getv("map")), str(Settings.getv("mode")))
 	menu_cam = Camera3D.new()
 	add_child(menu_cam)
-	menu_cam.fov = 62.0
+	menu_cam.fov = 52.0
 	menu_cam.current = true
+	_spawn_menu_actor()
 	ui.menu_show()
 	sfx.music_menu(true)
 	sfx.amb(false)
+
+# PiP sniper scope: a low-res SubViewport renders the zoomed world that is
+# drawn only inside the scope lens - outside stays unzoomed.
+func _make_scope_viewport() -> void:
+	scope_vp = SubViewport.new()
+	scope_vp.size = Vector2i(640, 640)
+	scope_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	scope_vp.own_world_3d = false
+	scope_vp.msaa_3d = Viewport.MSAA_DISABLED
+	add_child(scope_vp)
+	scope_cam = Camera3D.new()
+	scope_cam.near = 0.05
+	scope_cam.far = 900.0
+	scope_vp.add_child(scope_cam)
+
+func refresh_menu_actor() -> void:
+	if menu_actor != null and is_instance_valid(menu_actor):
+		var pri := str(Settings.getv("pri"))
+		if menu_actor.cur_wid != pri:
+			menu_actor.switch_weapon(pri)
+		else:
+			menu_actor.rebuild_weapon()
+
+func update_scope_cam(active: bool, s: Soldier, base: float, zoom: float) -> void:
+	scope_active = active
+	if scope_vp == null or scope_cam == null:
+		return
+	if active and s != null and is_instance_valid(s) and s.cam != null:
+		scope_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		scope_cam.global_transform = s.cam.global_transform
+		var sway := sin(Time.get_ticks_msec() / 900.0) * 0.0016
+		scope_cam.rotate_x(sway)
+		scope_cam.fov = base / maxf(zoom * 3.6, 1.0)
+	else:
+		scope_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+
+# Warzone-style menu: the player's operative stands centre screen holding
+# the currently equipped primary weapon.
+func _spawn_menu_actor() -> void:
+	var cfg := {"pid": -99, "nick": "", "team": 0, "control": Soldier.CT_REMOTE, "wid": str(Settings.getv("pri")), "sec": str(Settings.getv("sec"))}
+	menu_actor = Soldier.new()
+	add_child(menu_actor)
+	menu_actor.setup(self, cfg)
+	menu_actor.showcase = true
+	menu_actor.collision_layer = 0
+	menu_actor.global_position = Vector3(0.15, 0.0, 1.35)
+	menu_actor.net_pos = menu_actor.global_position
+	menu_actor.net_yaw = PI
+	menu_actor.yaw = PI
+	menu_actor.rotation.y = PI
+	if menu_actor.cam != null:
+		menu_actor.cam.current = false
+	menu_cam.position = Vector3(0.15, 1.62, 3.35)
+	menu_cam.look_at(Vector3(0.15, 1.12, 0.4))
 
 func _cleanup_match() -> void:
 	for key in soldiers.keys():
@@ -157,6 +217,9 @@ func _cleanup_match() -> void:
 	if menu_cam != null and is_instance_valid(menu_cam):
 		menu_cam.queue_free()
 		menu_cam = null
+	if menu_actor != null and is_instance_valid(menu_actor):
+		menu_actor.queue_free()
+	menu_actor = null
 	if pause_layer != null and is_instance_valid(pause_layer):
 		pause_layer.queue_free()
 		pause_layer = null
@@ -333,10 +396,9 @@ func _process(delta: float) -> void:
 	if shake_t > 0.0:
 		shake_t = maxf(shake_t - delta * 2.2, 0.0)
 	if state == ST_MENU and menu_cam != null:
-		orbit_t += delta * 0.05
-		var r := world.size * 0.42
-		menu_cam.position = Vector3(cos(orbit_t) * r, world.size * 0.16 + sin(orbit_t * 0.7) * 6.0, sin(orbit_t) * r)
-		menu_cam.look_at(Vector3(0, 2, 0))
+		orbit_t += delta
+		menu_cam.position = Vector3(0.15 + sin(orbit_t * 0.22) * 0.16, 1.62 + sin(orbit_t * 0.31) * 0.05, 3.35)
+		menu_cam.look_at(Vector3(0.15, 1.10 + sin(orbit_t * 0.19) * 0.03, 0.4))
 		return
 	if state != ST_PLAY:
 		return

@@ -32,6 +32,8 @@ var control := CT_LOCAL
 var wid := "ar"
 var wid_sec := "pistol"
 var cur_wid := "ar"
+var wstats := {}
+var showcase := false
 
 var hp := 100.0
 var alive := true
@@ -43,6 +45,8 @@ var ammo := {}
 var reload_left := 0.0
 var fire_cd := 0.0
 var fire_held := false
+var lmb_down := false
+var rmb_down := false
 var switch_t := 0.0
 var spawn_shield := 0.0
 var last_hit_from := Vector3.ZERO
@@ -97,6 +101,8 @@ var vm_root: Node3D
 var vm_gun: Node3D
 var vm_muzzle: Node3D
 var vm_eject: Node3D
+var vm_arm_r: Node3D
+var vm_arm_l: Node3D
 var flash_mesh: MeshInstance3D
 var flash_light: OmniLight3D
 var flash_t := 0.0
@@ -123,6 +129,7 @@ func setup(m, cfg: Dictionary) -> void:
 	wid = str(cfg.get("wid", "ar"))
 	wid_sec = str(cfg.get("sec", "pistol"))
 	cur_wid = wid
+	wstats = Settings.weapon_stats(cur_wid)
 	rng.seed = hash(str(pid)) & 0x7fffffff
 
 	name = "S_%d" % pid
@@ -154,7 +161,7 @@ func setup(m, cfg: Dictionary) -> void:
 func _refill_all() -> void:
 	ammo = {}
 	for w in [wid, wid_sec]:
-		var d: Dictionary = Data.WEAPONS[w]
+		var d: Dictionary = Settings.weapon_stats(w)
 		ammo[w] = {"mag": int(d["mag"]), "res": int(d["reserve"])}
 	grenades = 2
 
@@ -235,6 +242,110 @@ func _team_color() -> Color:
 
 # ------------------------------------------------------------------ weapon meshes
 
+# per-weapon attachment mount points (rail y, optic anchor, grip, mag, stock)
+const ATT_GEO := {
+	"ar": {"rail_y": 0.048, "opt_z": -0.10, "grip": Vector3(0, -0.078, -0.30), "mag_ext": Vector3(0, -0.265, -0.075), "stock_top": Vector3(0, 0.048, 0.30)},
+	"smg": {"rail_y": 0.045, "opt_z": -0.05, "grip": Vector3(0, -0.062, -0.14), "mag_ext": Vector3(0, -0.245, 0.0), "stock_top": Vector3(0, 0.040, 0.22)},
+	"shot": {"rail_y": 0.042, "opt_z": 0.02, "grip": Vector3(0, -0.055, -0.30), "mag_ext": Vector3(0, 0, 0), "stock_top": Vector3(0, 0.030, 0.36)},
+	"sniper": {"rail_y": 0.050, "opt_z": -0.06, "grip": Vector3(0, 0, 0), "mag_ext": Vector3(0, -0.115, -0.10), "stock_top": Vector3(0, 0.040, 0.36)},
+	"lmg": {"rail_y": 0.055, "opt_z": -0.10, "grip": Vector3(0, -0.068, -0.26), "mag_ext": Vector3(0, -0.155, 0.02), "stock_top": Vector3(0, 0.048, 0.32)},
+	"pistol": {"rail_y": 0.042, "opt_z": -0.01, "grip": Vector3(0, 0, 0), "mag_ext": Vector3(0, -0.155, 0.0), "stock_top": Vector3(0, 0, 0)},
+}
+
+func _add_attachments(root: Node3D, out: Dictionary, w: String, metal: Material, poly: Material, lensm: Material) -> void:
+	var g: Dictionary = ATT_GEO[w]
+	var atts := Settings.default_atts(w)
+	var barrel_end: Vector3 = out["muzzle"]
+	# optic
+	var optic: String = str(atts["optic"])
+	var opt_y := float(g["rail_y"])
+	if optic == "red_dot":
+		_box(root, Vector3(0.02, 0.028, 0.05), Vector3(0, opt_y + 0.006, float(g["opt_z"])), metal)
+		var cy := opt_y + 0.036
+		_box(root, Vector3(0.008, 0.034, 0.038), Vector3(-0.019, cy, float(g["opt_z"])), metal)
+		_box(root, Vector3(0.008, 0.034, 0.038), Vector3(0.019, cy, float(g["opt_z"])), metal)
+		_box(root, Vector3(0.03, 0.008, 0.038), Vector3(0, cy + 0.017, float(g["opt_z"])), metal)
+		_box(root, Vector3(0.03, 0.008, 0.038), Vector3(0, cy - 0.017, float(g["opt_z"])), metal)
+		var dot := _box(root, Vector3(0.006, 0.006, 0.002), Vector3(0, cy, float(g["opt_z"]) + 0.021), metal)
+		dot.material_override = _dot_mat()
+		dot.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		out["ads_pos"] = Vector3(0, -cy, out["ads_pos"].z)
+	elif optic == "acog":
+		_box(root, Vector3(0.02, 0.034, 0.05), Vector3(0, opt_y + 0.009, float(g["opt_z"])), metal)
+		var ay := opt_y + 0.052
+		_cyl(root, 0.022, 0.15, Vector3(0, ay, float(g["opt_z"]) + 0.01), metal, Vector3(1.5708, 0, 0))
+		_cyl(root, 0.027, 0.035, Vector3(0, ay, float(g["opt_z"]) - 0.066), metal, Vector3(1.5708, 0, 0))
+		var gl := _cyl(root, 0.019, 0.008, Vector3(0, ay, float(g["opt_z"]) + 0.085), metal, Vector3(1.5708, 0, 0))
+		gl.material_override = lensm
+		gl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_cyl(root, 0.01, 0.02, Vector3(0, ay + 0.026, float(g["opt_z"])), metal)
+		_box(root, Vector3(0.024, 0.02, 0.04), Vector3(0.024, ay, float(g["opt_z"]) + 0.03), metal)
+		out["ads_pos"] = Vector3(0, -ay + 0.012, out["ads_pos"].z)
+	elif optic == "sniper_scope":
+		_box(root, Vector3(0.02, 0.04, 0.03), Vector3(0, opt_y + 0.012, float(g["opt_z"]) - 0.05), metal)
+		_box(root, Vector3(0.02, 0.04, 0.03), Vector3(0, opt_y + 0.012, float(g["opt_z"]) + 0.05), metal)
+		var sy := opt_y + 0.045
+		_cyl(root, 0.028, 0.30, Vector3(0, sy, float(g["opt_z"])), metal, Vector3(1.5708, 0, 0))
+		_cyl(root, 0.036, 0.07, Vector3(0, sy, float(g["opt_z"]) - 0.14), metal, Vector3(1.5708, 0, 0))
+		var sl := _cyl(root, 0.031, 0.012, Vector3(0, sy, float(g["opt_z"]) - 0.178), lensm, Vector3(1.5708, 0, 0))
+		sl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_cyl(root, 0.026, 0.05, Vector3(0, sy, float(g["opt_z"]) + 0.15), metal, Vector3(1.5708, 0, 0))
+		_cyl(root, 0.012, 0.02, Vector3(0, sy + 0.03, float(g["opt_z"]) + 0.03), metal)
+		_cyl(root, 0.012, 0.02, Vector3(0.03, sy, float(g["opt_z"]) + 0.03), metal, Vector3(0, 0, 1.5708))
+		out["ads_pos"] = Vector3(0, -sy, out["ads_pos"].z)
+	else:
+		if w != "pistol":
+			_box(root, Vector3(0.012, 0.045, 0.012), Vector3(0, float(g["rail_y"]) + 0.005, float(g["opt_z"]) - 0.22), metal)
+			_box(root, Vector3(0.04, 0.03, 0.035), Vector3(0, float(g["rail_y"]) + 0.005, float(g["opt_z"]) + 0.10), metal)
+	# muzzle device
+	var muz: String = str(atts["muzzle"])
+	if muz == "comp":
+		_box(root, Vector3(0.03, 0.042, 0.07), Vector3(barrel_end + Vector3(0, 0, -0.02)), metal)
+		_box(root, Vector3(0.034, 0.006, 0.05), Vector3(barrel_end + Vector3(0, 0.012, -0.02)), poly)
+		out["muzzle"] = barrel_end + Vector3(0, 0, -0.05)
+	elif muz == "suppressor":
+		_cyl(root, 0.021, 0.17, barrel_end + Vector3(0, 0, -0.07), metal, Vector3(1.5708, 0, 0))
+		_cyl(root, 0.023, 0.02, barrel_end + Vector3(0, 0, -0.155), metal, Vector3(1.5708, 0, 0))
+		out["muzzle"] = barrel_end + Vector3(0, 0, -0.165)
+	# grip
+	var grp: String = str(atts["grip"])
+	if grp == "vert_grip":
+		_box(root, Vector3(0.024, 0.08, 0.032), g["grip"], poly)
+		_box(root, Vector3(0.028, 0.012, 0.036), g["grip"] + Vector3(0, 0.04, 0), poly)
+	elif grp == "ranger":
+		_box(root, Vector3(0.026, 0.07, 0.05), g["grip"] + Vector3(0, -0.005, 0.01), poly, Vector3(0.55, 0, 0))
+	# magazine
+	if str(atts["mag"]) == "ext" and w != "shot":
+		_box(root, Vector3(0.044, 0.05, 0.058), g["mag_ext"], poly)
+	# stock
+	if str(atts["stock"]) == "heavy" and w != "pistol":
+		_box(root, Vector3(0.048, 0.026, 0.14), g["stock_top"], poly)
+
+func _dot_mat() -> StandardMaterial3D:
+	var k := "reddot"
+	if _mats.has(k):
+		return _mats[k]
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = Color(1.0, 0.15, 0.1)
+	m.emission_enabled = true
+	m.emission = Color(1.0, 0.12, 0.08)
+	m.emission_energy_multiplier = 2.2
+	_mats[k] = m
+	return m
+
+func _add_details(root: Node3D, w: String, metal: Material, poly: Material) -> void:
+	# trigger + guard + ejection port + mag release on every gun
+	var tz := -0.03 if w != "shot" else 0.0
+	var ty := -0.065 if w != "pistol" else -0.052
+	_box(root, Vector3(0.006, 0.022, 0.008), Vector3(0, ty + 0.006, tz + 0.02), metal)
+	_box(root, Vector3(0.008, 0.006, 0.055), Vector3(0, ty - 0.018, tz + 0.015), metal)
+	_box(root, Vector3(0.008, 0.03, 0.006), Vector3(0, ty - 0.004, tz - 0.012), metal)
+	if w != "pistol":
+		var dark := _mat("port", Color(0.06, 0.06, 0.065), 0.5, 0.6)
+		_box(root, Vector3(0.004, 0.026, 0.06), Vector3(0.028, 0.012, 0.04), dark)
+		_box(root, Vector3(0.012, 0.014, 0.02), Vector3(0.026, -0.01, 0.075), metal)
+
 func _build_weapon(w: String) -> Dictionary:
 	var root := Node3D.new()
 	var metal := _mat("gun", Color(0.16, 0.17, 0.18), 0.45, 0.75)
@@ -293,14 +404,6 @@ func _build_weapon(w: String) -> Dictionary:
 			_cyl(root, 0.02, 0.09, Vector3(0, 0.01, -0.87), metal, Vector3(1.5708, 0, 0))  # brake
 			for i in 4:
 				_box(root, Vector3(0.055, 0.012, 0.02), Vector3(0, 0.042, -0.28 - i * 0.07), metal)
-			# scope: body + objective + ocular + rings
-			_cyl(root, 0.028, 0.30, Vector3(0, 0.095, -0.06), metal, Vector3(1.5708, 0, 0))
-			_cyl(root, 0.036, 0.07, Vector3(0, 0.095, -0.20), metal, Vector3(1.5708, 0, 0))
-			var lens := _cyl(root, 0.031, 0.012, Vector3(0, 0.095, -0.238), lensm, Vector3(1.5708, 0, 0))
-			lens.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			_cyl(root, 0.026, 0.05, Vector3(0, 0.095, 0.09), metal, Vector3(1.5708, 0, 0))
-			_box(root, Vector3(0.02, 0.035, 0.03), Vector3(0, 0.062, -0.04), metal)
-			_box(root, Vector3(0.02, 0.035, 0.03), Vector3(0, 0.062, 0.04), metal)
 			_box(root, Vector3(0.014, 0.014, 0.07), Vector3(0.04, 0.02, 0.12), metal)    # bolt
 			_box(root, Vector3(0.04, 0.12, 0.05), Vector3(0, -0.09, 0.13), poly)         # grip
 			_box(root, Vector3(0.045, 0.09, 0.26), Vector3(0, -0.015, 0.34), poly)       # stock
@@ -332,6 +435,8 @@ func _build_weapon(w: String) -> Dictionary:
 			out["muzzle"] = Vector3(0, 0.008, -0.14)
 			out["ads_pos"] = Vector3(0, -0.045, -0.22)
 			out["hip_pos"] = Vector3(0.20, -0.20, -0.38)
+	_add_attachments(root, out, w, metal, poly, lensm)
+	_add_details(root, w, metal, poly)
 	var ej := MeshInstance3D.new()
 	var em := BoxMesh.new()
 	em.size = Vector3(0.012, 0.012, 0.03)
@@ -468,8 +573,24 @@ func _make_vm() -> void:
 	vm_root = Node3D.new()
 	cam.add_child(vm_root)
 	_make_vm_gun()
+	_make_vm_arms()
 	vm_root.position = vm_spec["hip_pos"]
 	vm_root.visible = false
+
+func _make_vm_arms() -> void:
+	var sleeve := _tmat("arm", "camo", Color(0.52, 0.55, 0.47), 0.95, 4.0)
+	var glove := _mat("glove", Color(0.16, 0.15, 0.14), 0.85)
+	vm_arm_r = Node3D.new()
+	vm_root.add_child(vm_arm_r)
+	_box(vm_arm_r, Vector3(0.07, 0.07, 0.34), Vector3(0.085, -0.185, 0.24), sleeve, Vector3(0.55, 0.10, 0))
+	_box(vm_arm_r, Vector3(0.055, 0.06, 0.075), Vector3(0.032, -0.105, 0.10), glove)
+	vm_arm_l = Node3D.new()
+	vm_root.add_child(vm_arm_l)
+	_box(vm_arm_l, Vector3(0.07, 0.07, 0.32), Vector3(-0.095, -0.155, -0.10), sleeve, Vector3(0.45, 0.42, 0))
+	_box(vm_arm_l, Vector3(0.055, 0.06, 0.075), Vector3(-0.012, -0.068, -0.28), glove)
+	for a in [vm_arm_r, vm_arm_l]:
+		for c in a.get_children():
+			c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 func _make_vm_gun() -> void:
 	if vm_gun != null:
@@ -509,34 +630,45 @@ func switch_weapon(w: String) -> void:
 	if w == cur_wid or switch_t > 0.0 or not alive:
 		return
 	cur_wid = w
+	wstats = Settings.weapon_stats(cur_wid)
 	switch_t = 0.45
 	reload_left = 0.0
 	if is_local():
 		_make_vm_gun()
-		if j_gun != null and model != null:
-			flash_mesh = null
-			for c in j_gun.get_children():
-				c.queue_free()
-			var wspec := _build_weapon(cur_wid)
-			var wroot: Node3D = wspec["root"]
-			j_gun.add_child(wroot)
-			gun_muzzle = Node3D.new()
-			gun_muzzle.position = wspec["muzzle"]
-			wroot.add_child(gun_muzzle)
-			gun_eject = wspec["eject_node"]
-			flash_mesh = MeshInstance3D.new()
-			var qm := QuadMesh.new()
-			qm.size = Vector2(0.42, 0.42)
-			flash_mesh.mesh = qm
-			var fm := StandardMaterial3D.new()
-			fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			fm.albedo_color = Color(1.0, 0.82, 0.4, 0.95)
-			fm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			fm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-			flash_mesh.material_override = fm
-			flash_mesh.visible = false
-			gun_muzzle.add_child(flash_mesh)
-			_arm_grip_pose()
+	_rebuild_world_gun()
+
+func rebuild_weapon() -> void:
+	wstats = Settings.weapon_stats(cur_wid)
+	if is_local():
+		_make_vm_gun()
+	_rebuild_world_gun()
+
+func _rebuild_world_gun() -> void:
+	if j_gun == null or model == null:
+		return
+	flash_mesh = null
+	for c in j_gun.get_children():
+		c.queue_free()
+	var wspec := _build_weapon(cur_wid)
+	var wroot: Node3D = wspec["root"]
+	j_gun.add_child(wroot)
+	gun_muzzle = Node3D.new()
+	gun_muzzle.position = wspec["muzzle"]
+	wroot.add_child(gun_muzzle)
+	gun_eject = wspec["eject_node"]
+	flash_mesh = MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2(0.42, 0.42)
+	flash_mesh.mesh = qm
+	var fm := StandardMaterial3D.new()
+	fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fm.albedo_color = Color(1.0, 0.82, 0.4, 0.95)
+	fm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	fm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	flash_mesh.material_override = fm
+	flash_mesh.visible = false
+	gun_muzzle.add_child(flash_mesh)
+	_arm_grip_pose()
 
 # ------------------------------------------------------------------ helpers
 
@@ -554,7 +686,7 @@ func muzzle_world() -> Vector3:
 	return eye_pos() + Vector3(0, -0.1, 0)
 
 func cur_spread() -> float:
-	var d: Dictionary = Data.WEAPONS[cur_wid]
+	var d: Dictionary = wstats
 	var s := float(d["spread"])
 	if ads > 0.5:
 		s = float(d["ads_spread"])
@@ -607,6 +739,8 @@ func remote_shot(from: Vector3, to: Vector3) -> void:
 
 func on_spawned(pos: Vector3) -> void:
 	global_position = pos
+	lmb_down = false
+	rmb_down = false
 	velocity = Vector3.ZERO
 	hp = 100.0
 	alive = true
@@ -650,6 +784,8 @@ func on_damaged(dmg: float, from_pos: Vector3) -> void:
 
 func die() -> void:
 	alive = false
+	lmb_down = false
+	rmb_down = false
 	deaths += 1
 	streak = 0
 	collision_layer = 0
@@ -668,12 +804,24 @@ func start_ai() -> void:
 # ------------------------------------------------------------------ input
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not is_local() or main == null or main.state != main.ST_PLAY or not alive:
+	if not is_local() or main == null or main.state != main.ST_PLAY:
+		return
+	if event is InputEventMouseButton:
+		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+			lmb_down = false
+			rmb_down = false
+		elif event.button_index == MOUSE_BUTTON_LEFT:
+			lmb_down = event.pressed
+		elif event.button_index == MOUSE_BUTTON_RIGHT:
+			rmb_down = event.pressed
+		if not alive:
+			return
+	elif not alive:
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var sens: float = float(Settings.getv("sens")) * 0.0022
 		if ads > 0.5:
-			sens *= float(Settings.getv("ads_sens")) / maxf(float(Data.WEAPONS[cur_wid]["zoom"]) * 0.7, 0.6)
+			sens *= float(Settings.getv("ads_sens")) / maxf(float(wstats["zoom"]) * 0.7, 0.6)
 		yaw -= event.relative.x * sens
 		pitch = clampf(pitch - event.relative.y * sens, -1.5, 1.5)
 		sway.x = clampf(sway.x + event.relative.x * 0.0004, -0.04, 0.04)
@@ -769,7 +917,7 @@ func _animate_model(delta: float) -> void:
 	# weapon kick / reload
 	var rl_ph := 0.0
 	if reload_left > 0.0:
-		var wd: float = float(Data.WEAPONS[cur_wid]["reload"])
+		var wd: float = float(wstats["reload"])
 		rl_ph = 1.0 - reload_left / maxf(wd, 0.01)
 	j_gun.rotation.x = fire_anim * 0.22 + sin(rl_ph * PI) * -0.65
 	j_gun.position.z = -0.26 + fire_anim * 0.03
@@ -777,7 +925,7 @@ func _animate_model(delta: float) -> void:
 	j_el_l.rotation.x = -0.55 + sin(rl_ph * PI) * -1.1
 	# nametag distance rules
 	if tag != null:
-		var show := control != CT_LOCAL
+		var show := control != CT_LOCAL and not showcase
 		if show and not main.mode_teams:
 			show = main.me != null and global_position.distance_to(main.me.global_position) < 14.0
 		elif show:
@@ -798,11 +946,18 @@ func _update_camera(delta: float) -> void:
 	head_p.rotation.x = pitch + rec_p
 	head_p.rotation.y = 0.0
 	rotation.y = yaw + rec_y
-	var d: Dictionary = Data.WEAPONS[cur_wid]
+	var d: Dictionary = wstats
 	var base := float(Settings.getv("fov"))
 	var zoom := float(d["zoom"])
-	cam.fov = lerpf(base, base / zoom, ads)
 	var scoping := bool(d["scope"]) and ads > 0.85
+	if bool(d["scope"]):
+		# magnified optics render through the PiP scope lens only;
+		# the world outside the lens stays at normal FOV
+		cam.fov = base
+	else:
+		cam.fov = lerpf(base, base / maxf(zoom, 1.0), ads)
+	if is_local():
+		main.update_scope_cam(scoping, self, base, zoom)
 	vm_root.visible = alive and not scoping
 	main.ui.set_scope(scoping)
 
@@ -818,7 +973,7 @@ func _update_viewmodel(delta: float) -> void:
 	sway = sway.lerp(Vector2.ZERO, clampf(delta * 8.0, 0.0, 1.0))
 	var rl_dip := 0.0
 	if reload_left > 0.0:
-		var wd: float = float(Data.WEAPONS[cur_wid]["reload"])
+		var wd: float = float(wstats["reload"])
 		var ph := 1.0 - reload_left / maxf(wd, 0.01)
 		rl_dip = sin(ph * PI) * 0.5
 	var raise := sin(clampf(switch_t / 0.45, 0.0, 1.0) * PI) * 0.6
@@ -827,6 +982,13 @@ func _update_viewmodel(delta: float) -> void:
 		-sway.y * 1.8 + rl_dip * 0.9 + raise - fire_anim * 0.05,
 		-sway.x * 1.8 + rl_dip * 0.4,
 		sway.x * 0.9)
+	# reload / swap arm animation
+	if vm_arm_l != null:
+		vm_arm_l.position.y = -rl_dip * 0.10
+		vm_arm_l.position.z = -rl_dip * 0.06
+		vm_arm_l.rotation.x = -rl_dip * 0.55
+	if vm_arm_r != null:
+		vm_arm_r.position.y = -raise * 0.22
 
 # ------------------------------------------------------------------ physics
 
@@ -884,14 +1046,14 @@ func _local_physics(delta: float) -> void:
 	var fwd := 0.0
 	var side := 0.0
 	if Settings.key_down("forward"):
-		fwd += 1.0
-	if Settings.key_down("back"):
 		fwd -= 1.0
+	if Settings.key_down("back"):
+		fwd += 1.0
 	if Settings.key_down("left"):
 		side -= 1.0
 	if Settings.key_down("right"):
 		side += 1.0
-	var aiming := Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and alive
+	var aiming := (Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) or rmb_down) and alive
 	ads = lerpf(ads, 1.0 if aiming else 0.0, clampf(delta * 10.0, 0.0, 1.0))
 	sprinting = Settings.key_down("sprint") and fwd > 0.1 and ads < 0.3 and slide_t <= 0.0 and not want_crouch
 	var c_key := Settings.key_down("crouch")
@@ -906,15 +1068,16 @@ func _local_physics(delta: float) -> void:
 			slide_t = 0.0
 	if Settings.key_down("jump") and is_on_floor() and slide_t <= 0.0:
 		velocity.y = JUMP_V
-	var target := WALK
+	var spd_mul := float(wstats.get("speed", 1.0))
+	var target := WALK * spd_mul
 	if slide_t > 0.0:
-		target = SPRINT + 2.2
+		target = (SPRINT + 2.2) * spd_mul
 	elif want_crouch:
-		target = CROUCH_SPD
+		target = CROUCH_SPD * spd_mul
 	elif sprinting:
-		target = SPRINT
+		target = SPRINT * spd_mul
 	elif ads > 0.5:
-		target = ADS_SPD
+		target = ADS_SPD * spd_mul
 	var dir := (transform.basis * Vector3(side, 0, fwd))
 	if dir.length() > 1.0:
 		dir = dir.normalized()
@@ -922,11 +1085,11 @@ func _local_physics(delta: float) -> void:
 	_local_weapons(delta)
 	if main.ui != null:
 		var a := ammo_now()
-		main.ui.set_ammo(a[0], a[1], str(Data.WEAPONS[cur_wid]["name"]), grenades)
+		main.ui.set_ammo(a[0], a[1], str(wstats["name"]), grenades)
 
 func _local_weapons(delta: float) -> void:
-	var d: Dictionary = Data.WEAPONS[cur_wid]
-	var pressing := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+	var d: Dictionary = wstats
+	var pressing := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or lmb_down
 	var edge := pressing and not fire_held
 	fire_held = pressing
 	if not alive:
@@ -971,7 +1134,7 @@ func _try_reload() -> void:
 	if reload_left > 0.0 or switch_t > 0.0:
 		return
 	var a: Dictionary = ammo.get(cur_wid, {"mag": 0, "res": 0})
-	var d: Dictionary = Data.WEAPONS[cur_wid]
+	var d: Dictionary = wstats
 	if int(a["mag"]) >= int(d["mag"]) or int(a["res"]) <= 0:
 		return
 	reload_left = float(d["reload"])
@@ -979,7 +1142,7 @@ func _try_reload() -> void:
 		main.sfx.reload()
 
 func _finish_reload() -> void:
-	var d: Dictionary = Data.WEAPONS[cur_wid]
+	var d: Dictionary = wstats
 	var a: Dictionary = ammo[cur_wid]
 	var need := int(d["mag"]) - int(a["mag"])
 	var take := mini(need, int(a["res"]))
@@ -995,7 +1158,7 @@ func _melee() -> void:
 		main.report_hit(v.pid, 135.0, pid, false, "melee")
 
 func _fire_shot() -> void:
-	var d: Dictionary = Data.WEAPONS[cur_wid]
+	var d: Dictionary = wstats
 	var a: Dictionary = ammo[cur_wid]
 	a["mag"] = int(a["mag"]) - 1
 	fire_cd = 60.0 / float(d["rpm"])
@@ -1004,10 +1167,12 @@ func _fire_shot() -> void:
 	vm_kick = float(d["kick"])
 	rec_p += deg_to_rad(float(d["recoil"]) * 0.55) * (0.5 if ads > 0.5 else 1.0)
 	rec_y += deg_to_rad(float(d["recoil"]) * 0.3) * (1.0 if rng.randf() > 0.5 else -1.0)
+	var suppressed := bool(d.get("stealth", false))
 	if is_local():
-		main.sfx.shot(int(d["sfx"]), muzzle_world(), main.fx_node, false)
+		main.sfx.shot(int(d["sfx"]), muzzle_world(), main.fx_node, false, suppressed)
 		_eject_shell()
-	main.fx_muzzle(muzzle_world())
+	if not suppressed:
+		main.fx_muzzle(muzzle_world())
 	var spread_deg := cur_spread() * (1.0 if ads < 0.5 else lerpf(1.0, 0.25, ads))
 	var n := int(d["pellets"])
 	for i in n:
@@ -1175,10 +1340,10 @@ func _bot_physics(delta: float) -> void:
 	if reload_left <= 0.0:
 		var a: Dictionary = ammo.get(cur_wid, {"mag": 0, "res": 0})
 		if int(a["mag"]) <= 0:
-			a["mag"] = int(Data.WEAPONS[cur_wid]["mag"])
-			a["res"] = maxi(int(a["res"]), int(Data.WEAPONS[cur_wid]["reserve"]))
-			reload_left = float(Data.WEAPONS[cur_wid]["reload"])
-			main.sfx.shot(int(Data.WEAPONS[cur_wid]["sfx"]), muzzle_world(), main.fx_node, true)
+			a["mag"] = int(wstats["mag"])
+			a["res"] = maxi(int(a["res"]), int(wstats["reserve"]))
+			reload_left = float(wstats["reload"])
+			main.sfx.shot(int(wstats["sfx"]), muzzle_world(), main.fx_node, true, bool(wstats.get("stealth", false)))
 
 func _nearest_enemy_any():
 	var best = null
@@ -1224,7 +1389,7 @@ func _bot_los(tgt: Vector3) -> bool:
 	return not space.intersect_ray(q).has("collider")
 
 func _bot_fire(tgt_pos: Vector3, dist: float, diff: int, delta: float) -> void:
-	var d: Dictionary = Data.WEAPONS[cur_wid]
+	var d: Dictionary = wstats
 	var a: Dictionary = ammo.get(cur_wid, {"mag": 0, "res": 0})
 	if int(a["mag"]) <= 0 or reload_left > 0.0 or fire_cd > 0.0:
 		return

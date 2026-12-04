@@ -308,11 +308,13 @@ func open() -> void:
 func back() -> void:
 	_p2(streams.get("back"), 0.5 * _v(), 1.0)
 
-func shot(kind: int, pos: Vector3, parent: Node, distant: bool = false) -> void:
-	if distant:
-		_p3("shot_far_%d" % kind, pos, 1.1 * _v(), rng.randf_range(0.9, 1.1), parent)
-	else:
-		_p3("shot_%d" % kind, pos, 1.2 * _v(), rng.randf_range(0.94, 1.06), parent)
+func shot(kind: int, pos: Vector3, parent: Node, distant: bool = false, suppressed: bool = false) -> void:
+	var vol := 1.1 * _v() if distant else 1.2 * _v()
+	var pitch := rng.randf_range(0.9, 1.1) if distant else rng.randf_range(0.94, 1.06)
+	if suppressed:
+		vol *= 0.45
+		pitch *= 0.92
+	_p3("shot_%d" % kind, pos, vol, pitch, parent)
 
 func explosion(pos: Vector3, parent: Node) -> void:
 	if streams.has("boom_0"):

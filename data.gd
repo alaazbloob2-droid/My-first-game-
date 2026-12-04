@@ -50,6 +50,41 @@ const WEAPONS := {
 const PRIMARIES := ["ar", "smg", "shot", "sniper", "lmg"]
 const SECONDARIES := ["pistol"]
 
+# Attachments - per-slot options. "fits" lists compatible weapon ids.
+# stats are multiplicative modifiers applied on top of base weapon data.
+const ATTACHMENTS := {
+	"optic": {
+		"order": ["iron", "red_dot", "acog", "sniper_scope"],
+		"iron": {"name": "IRON SIGHTS", "desc": "Standard sights.", "zoom": 1.0, "fits": "all"},
+		"red_dot": {"name": "K-9 RED DOT", "desc": "Clean 1x sight - crisp target picture.", "zoom": 1.12, "fits": ["ar", "smg", "shot", "lmg", "pistol"]},
+		"acog": {"name": "VK-4 ACOG", "desc": "4x magnified combat optic.", "zoom": 1.85, "fits": ["ar", "lmg"]},
+		"sniper_scope": {"name": "LB-8x LONGSHOT", "desc": "8x mil-dot scope.", "zoom": 2.2, "fits": ["sniper"], "scope": true},
+	},
+	"muzzle": {
+		"order": ["none", "comp", "suppressor"],
+		"none": {"name": "BARREL", "desc": "Factory muzzle.", "fits": "all"},
+		"comp": {"name": "COMPENSATOR", "desc": "-18% recoil.", "recoil": 0.82, "fits": "all"},
+		"suppressor": {"name": "SUPPRESSOR", "desc": "Quieter shots, hides muzzle flash.", "recoil": 0.92, "stealth": true, "fits": "all"},
+	},
+	"grip": {
+		"order": ["none", "vert_grip", "ranger"],
+		"none": {"name": "NO GRIP", "desc": "No underbarrel.", "fits": "all"},
+		"vert_grip": {"name": "VERTICAL GRIP", "desc": "-12% recoil, steadier ADS.", "recoil": 0.88, "fits": ["ar", "smg", "lmg"]},
+		"ranger": {"name": "RANGER GRIP", "desc": "-20% recoil while moving.", "recoil": 0.80, "fits": ["ar", "smg", "shot", "lmg"]},
+	},
+	"mag": {
+		"order": ["std", "ext"],
+		"std": {"name": "STANDARD MAG", "desc": "Factory magazine.", "fits": "all"},
+		"ext": {"name": "EXTENDED MAG", "desc": "+45% mag size, slower reload.", "mag": 1.45, "reload": 1.15, "fits": "all"},
+	},
+	"stock": {
+		"order": ["std", "heavy"],
+		"std": {"name": "STANDARD STOCK", "desc": "Factory stock.", "fits": "all"},
+		"heavy": {"name": "HEAVY STOCK", "desc": "-10% recoil, -4% move speed.", "recoil": 0.90, "speed": 0.96, "fits": ["ar", "sniper", "lmg"]},
+	},
+}
+const ATT_SLOTS := ["optic", "muzzle", "grip", "mag", "stock"]
+
 # Killstreaks: armed after N kills without dying. Press 3 / 4 / 5 to call in.
 const STREAKS := [
 	{"id": "ammo", "name": "AMMO DROP", "need": 3, "desc": "Resupply all ammunition + grenades."},

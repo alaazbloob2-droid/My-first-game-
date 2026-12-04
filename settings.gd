@@ -126,6 +126,52 @@ static func apply_window() -> void:
 static func key_down(action: String) -> bool:
 	return Input.is_key_pressed(int(K.get(action, 0)))
 
+static func att(wid: String, slot: String) -> String:
+	var slot_def: Dictionary = Data.ATTACHMENTS[slot]
+	var dflt: String = str(slot_def["order"][0])
+	if slot == "optic" and wid == "sniper":
+		dflt = "sniper_scope"
+	return str(D.get("att_%s_%s" % [wid, slot], dflt))
+
+static func set_att(wid: String, slot: String, key: String) -> void:
+	setk("att_%s_%s" % [wid, slot], key)
+
+static func fits(wid: String, slot: String, key: String) -> bool:
+	var a: Dictionary = Data.ATTACHMENTS[slot][key]
+	var f = a["fits"]
+	if f is String:
+		return f == "all"
+	return f is Array and wid in f
+
+static func default_atts(wid: String) -> Dictionary:
+	var out := {}
+	for slot in Data.ATT_SLOTS:
+		out[slot] = att(wid, slot)
+	return out
+
+# Effective weapon stats after attachment modifiers.
+static func weapon_stats(wid: String) -> Dictionary:
+	var d: Dictionary = Data.WEAPONS[wid].duplicate(true)
+	for slot in Data.ATT_SLOTS:
+		var a: Dictionary = Data.ATTACHMENTS[slot][att(wid, slot)]
+		if a.has("recoil"):
+			d["recoil"] = float(d["recoil"]) * float(a["recoil"])
+		if a.has("mag"):
+			d["mag"] = int(round(float(d["mag"]) * float(a["mag"])))
+			d["reserve"] = int(round(float(d["reserve"]) * float(a["mag"])))
+		if a.has("reload"):
+			d["reload"] = float(d["reload"]) * float(a["reload"])
+		if a.has("zoom"):
+			d["zoom"] = float(a["zoom"])
+		if a.has("scope"):
+			d["scope"] = bool(a["scope"])
+		if a.has("speed"):
+			d["speed"] = float(d.get("speed", 1.0)) * float(a["speed"])
+		if a.has("stealth"):
+			d["stealth"] = true
+	d["att"] = default_atts(wid)
+	return d
+
 static func level_of(xp: int) -> int:
 	return Data.level_of(xp)
 

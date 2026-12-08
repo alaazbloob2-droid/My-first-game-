@@ -40,7 +40,8 @@ const CREW_NAMES := {
 }
 
 const PEER := {
-	"pz38t": "bt7", "bt7": "pz38t", "is2": "pz38t",
+	"pz38t": "bt7", "bt7": "pz38t",
+	"panther": "is2", "is2": "panther",
 }
 
 func _ready() -> void:

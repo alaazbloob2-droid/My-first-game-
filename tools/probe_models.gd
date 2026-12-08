@@ -3,7 +3,7 @@ extends SceneTree
 ## scenes (skinning evaluated on CPU like the renderer does) plus node
 ## origins. Run: godot --headless --path . --script tools/probe_models.gd
 
-const MODELS := ["pz38t", "bt7", "is2"]
+const MODELS := ["pz38t", "bt7", "panther", "is2"]
 
 
 func _init() -> void:

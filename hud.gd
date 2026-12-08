@@ -5,6 +5,8 @@ extends CanvasLayer
 ## target tag, joystick visual, FIRE / SHELL / RESET / MENU buttons.
 
 signal menu_requested()
+signal respawn_selected(tank_id: String)
+signal results_done()
 
 var tank: PlayerController
 var target: TargetTank
@@ -30,6 +32,10 @@ var pip_box: SubViewportContainer
 var pip_view: SubViewport
 var pip_active := false
 var pip_fade := 0.0
+var match_status := {}
+var kill_feed: Array = []
+var respawn_panel: Control
+var results_panel: Control
 
 const COL_OK := Color(0.55, 0.85, 0.5)
 const COL_DMG := Color(0.95, 0.8, 0.25)
@@ -37,6 +43,9 @@ const COL_DEAD := Color(0.9, 0.25, 0.2)
 const COL_HUD := Color(0.82, 0.86, 0.8)
 const COL_HUD_DIM := Color(0.82, 0.86, 0.8, 0.4)
 const COL_ENEMY := Color(0.95, 0.35, 0.28)
+const COL_GOLD := Color(0.85, 0.72, 0.38)
+const COL_TXT := Color(0.88, 0.9, 0.86)
+const COL_ALLY := Color(0.45, 0.7, 1.0)
 
 func build() -> void:
 	root = Control.new()
@@ -72,6 +81,116 @@ func build() -> void:
 	pip_view = SubViewport.new()
 	pip_view.handle_input_locally = false
 	pip_box.add_child(pip_view)
+
+func add_kill_feed(text: String, color: Color) -> void:
+	kill_feed.append({"text": text, "color": color, "t": 6.0})
+	if kill_feed.size() > 6:
+		kill_feed.pop_front()
+
+func reset_battle_ui() -> void:
+	popups.clear()
+	kill_feed.clear()
+	xray_time = 0.0
+	hide_respawn()
+	hide_results()
+
+# ------------------------------------------------------------- overlays ------
+
+func _overlay_panel(title: String) -> Panel:
+	var p := Panel.new()
+	p.anchor_left = 0.5
+	p.anchor_top = 0.5
+	p.anchor_right = 0.5
+	p.anchor_bottom = 0.5
+	p.offset_left = -260.0
+	p.offset_right = 260.0
+	p.offset_top = -300.0
+	p.offset_bottom = 300.0
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.06, 0.08, 0.06, 0.96)
+	sb.border_color = COL_HUD
+	sb.set_border_width_all(3)
+	sb.set_corner_radius_all(12)
+	p.add_theme_stylebox_override("panel", sb)
+	root.add_child(p)
+	var lbl := Label.new()
+	lbl.text = title
+	lbl.position = Vector2(20, 12)
+	lbl.add_theme_font_size_override("font_size", 22)
+	lbl.add_theme_color_override("font_color", COL_GOLD)
+	p.add_child(lbl)
+	return p
+
+func show_respawn(owned: Array, lives: int) -> void:
+	hide_respawn()
+	respawn_panel = _overlay_panel("TANK DESTROYED  -  %d LIVES LEFT" % lives)
+	var y := 56.0
+	if owned.is_empty():
+		var l := Label.new()
+		l.text = "NO TANKS IN GARAGE"
+		l.position = Vector2(20, y)
+		l.add_theme_font_size_override("font_size", 16)
+		respawn_panel.add_child(l)
+		y += 40.0
+	for id in owned:
+		if not GameData.TANKS.has(id):
+			continue
+		var data: Dictionary = GameData.tank_entry(id)
+		var b := Button.new()
+		b.text = "%s  -  %s" % [data["name"], data["role"]]
+		b.position = Vector2(20, y)
+		b.size = Vector2(480, 44)
+		b.add_theme_font_size_override("font_size", 15)
+		var captured: String = id
+		b.pressed.connect(func():
+			hide_respawn()
+			respawn_selected.emit(captured))
+		respawn_panel.add_child(b)
+		y += 52.0
+
+func hide_respawn() -> void:
+	if respawn_panel != null and is_instance_valid(respawn_panel):
+		respawn_panel.queue_free()
+	respawn_panel = null
+
+func show_results(result: Dictionary, perf: Dictionary, breakdown: Dictionary) -> void:
+	hide_results()
+	var win: bool = bool(result.get("win", false))
+	results_panel = _overlay_panel("VICTORY" if win else "DEFEAT")
+	var lines := [
+		"SCORE  %d - %d" % [int(result.get("scores", {}).get("blue", 0)), int(result.get("scores", {}).get("red", 0))],
+		"KILLS %d   ASSISTS %d   SPOTS %d" % [int(perf.get("kills", 0)), int(perf.get("assists", 0)), int(perf.get("spots", 0))],
+		"DAMAGE DEALT  %.0f" % float(perf.get("damage", 0.0)),
+		"",
+		"SILVER EARNED  %d" % int(breakdown.get("silver_gross", 0)),
+		"REPAIR BILL  -%d" % int(breakdown.get("repair_bill", 0)),
+		"SILVER NET  +%d" % int(breakdown.get("silver_net", 0)),
+		"RESEARCH  +%d RP -> %s" % [int(breakdown.get("rp", 0)), String(breakdown.get("rp_target", ""))],
+		"CREW XP  +%d" % int(breakdown.get("crew_xp", 0)),
+	]
+	var y := 52.0
+	for ln in lines:
+		var l := Label.new()
+		l.text = String(ln)
+		l.position = Vector2(24, y)
+		l.add_theme_font_size_override("font_size", 16)
+		l.add_theme_color_override("font_color", COL_TXT if ln != "" else Color(0, 0, 0, 0))
+		results_panel.add_child(l)
+		y += 28.0
+	var cont := Button.new()
+	cont.text = "CONTINUE"
+	cont.position = Vector2(190, y + 10)
+	cont.size = Vector2(140, 48)
+	cont.add_theme_font_size_override("font_size", 18)
+	cont.pressed.connect(func():
+		hide_results()
+		results_done.emit())
+	results_panel.add_child(cont)
+
+func hide_results() -> void:
+	if results_panel != null and is_instance_valid(results_panel):
+		results_panel.queue_free()
+	results_panel = null
 
 func _fire_down() -> void:
 	fire_held = true
@@ -135,6 +254,10 @@ func _process(dt: float) -> void:
 		popups[i]["t"] -= dt
 		if popups[i]["t"] <= 0.0:
 			popups.remove_at(i)
+	for i in range(kill_feed.size() - 1, -1, -1):
+		kill_feed[i]["t"] -= dt
+		if kill_feed[i]["t"] <= 0.0:
+			kill_feed.remove_at(i)
 	if root:
 		root.queue_redraw()
 
@@ -168,6 +291,9 @@ func _on_draw() -> void:
 		_draw_target_tag(vp)
 		_draw_joystick(vp)
 		_draw_popups(vp)
+		_draw_kill_feed(vp)
+		_draw_match_status(vp)
+		_draw_minimap(vp)
 		if game.settings.xray_replays:
 			_draw_xray(vp)
 		if pip_box and pip_box.visible:
@@ -476,3 +602,46 @@ func _draw_xray(vp: Vector2) -> void:
 			if res == "ric":
 				tcol = Color(0.7, 0.8, 1.0, a)
 			root.draw_polyline(line, tcol, 2.0)
+
+func _draw_kill_feed(vp: Vector2) -> void:
+	var y := 120.0
+	for k in kill_feed:
+		var alpha: float = clampf(float(k["t"]) / 1.5, 0.0, 1.0)
+		var col: Color = k["color"]
+		col.a = alpha
+		root.draw_string(_font(14), Vector2(vp.x * 0.5 - 200, y), String(k["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, col)
+		y += 20.0
+
+func _draw_match_status(vp: Vector2) -> void:
+	if match_status.is_empty():
+		return
+	var top := "ALLY %d   ENEMY %d   TIME %d:%02d" % [
+		int(match_status.get("score_blue", 0)), int(match_status.get("score_red", 0)),
+		int(match_status.get("time", 0.0)) / 60, int(match_status.get("time", 0.0)) % 60,
+	]
+	root.draw_string(_font(17), Vector2(vp.x * 0.5 - 160, 26), top, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, COL_HUD)
+	var tick := "SPAWNS %d   LIVES %d" % [int(match_status.get("blue_tickets", 0)), 0]
+	root.draw_string(_font(13), Vector2(vp.x * 0.5 - 130, 46), tick, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_HUD_DIM)
+
+func _draw_minimap(vp: Vector2) -> void:
+	if game == null or game.match_dir == null or game.player == null:
+		return
+	var size := 150.0
+	var origin := Vector2(16, vp.y - size - 20.0)
+	root.draw_rect(Rect2(origin, Vector2(size, size)), Color(0.05, 0.08, 0.05, 0.6), true)
+	root.draw_rect(Rect2(origin, Vector2(size, size)), COL_HUD_DIM, false, 2.0)
+	var half: float = game.world.HALF
+	var md: MatchDirector = game.match_dir
+	for s in game.world.settlements:
+		var sp: Vector2 = Vector2(origin.x + (s["pos"].x / half + 1.0) * 0.5 * size, origin.y + (s["pos"].z / half + 1.0) * 0.5 * size)
+		root.draw_rect(Rect2(sp - Vector2(3, 3), Vector2(6, 6)), Color(0.6, 0.55, 0.45, 0.9), true)
+	for t in md.tanks:
+		if not is_instance_valid(t):
+			continue
+		var p: Vector2 = Vector2(origin.x + (t.global_position.x / half + 1.0) * 0.5 * size, origin.y + (t.global_position.z / half + 1.0) * 0.5 * size)
+		if t == game.player:
+			root.draw_circle(p, 4.0, Color(1, 1, 1))
+		elif t.team == 0:
+			root.draw_circle(p, 3.0, COL_ALLY)
+		elif md.is_spotted_for_player(t):
+			root.draw_circle(p, 3.0, COL_ENEMY)

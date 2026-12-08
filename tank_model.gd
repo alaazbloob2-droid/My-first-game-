@@ -107,8 +107,9 @@ func build(tank_data: Dictionary) -> void:
 ## boxes and muzzle position all work unchanged, without touching skinning.
 func _build_from_glb() -> bool:
 	var key: String = data.get("model", "")
-	var path := "res://models/%s.glb" % key
+	var path := key if key.begins_with("res://") else "res://models/%s.glb" % key
 	if key == "" or not ResourceLoader.exists(path):
+		print("PW_MODEL: GLB missing ", path)
 		return false
 	var ps := load(path) as PackedScene
 	if ps == null:
@@ -127,12 +128,14 @@ func _build_from_glb() -> bool:
 	var turret_src := _find_suffix(_glb_root, "Tank_Turret") as Node3D
 	var gun_src := _find_suffix(_glb_root, "Tank_Gun") as Node3D
 	if turret_src == null or gun_src == null:
+		print("PW_MODEL: GLB pivot nodes missing in ", path, " (need Tank_Turret + Tank_Gun)")
 		_glb_root.queue_free()
 		_glb_root = null
 		return false
 	var t_meshes := _meshes_under(turret_src, gun_src)
 	var g_meshes := _meshes_under(gun_src, null)
 	if t_meshes.is_empty() or g_meshes.is_empty():
+		print("PW_MODEL: GLB has no turret/gun meshes in ", path)
 		_glb_root.queue_free()
 		_glb_root = null
 		return false
@@ -193,7 +196,78 @@ func _build_from_glb() -> bool:
 	_setup_glb_materials()
 	_setup_glb_anim()
 	_collect_tracks_and_wheels()
+	_build_lod_proxy(t_meshes, g_meshes)
 	return true
+
+# -------------------------------------------------------------- LOD proxy ----
+
+## Distant tanks render through two merged proxy meshes (hull + turret) instead
+## of the full GLB node tree: ~2 draw calls instead of ~35, silhouettes kept.
+var _lod_hull: MeshInstance3D
+var _lod_turret: MeshInstance3D
+var _lod_mode := 0
+
+func _build_lod_proxy(t_meshes: Array, g_meshes: Array) -> void:
+	if _glb_root == null:
+		return
+	var turret_set := {}
+	for m in t_meshes:
+		turret_set[m] = true
+	for m in g_meshes:
+		turret_set[m] = true
+	var hull_st := SurfaceTool.new()
+	hull_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var turret_st := SurfaceTool.new()
+	turret_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for mi in _all_meshes(_glb_root):
+		if mi.mesh == null:
+			continue
+		if turret_set.has(mi):
+			_append_lod_mesh(turret_st, mi, _turret_node)
+		else:
+			_append_lod_mesh(hull_st, mi, _glb_root)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.26, 0.28, 0.21)
+	mat.roughness = 0.92
+	var hull_mesh := hull_st.commit()
+	if hull_mesh != null and hull_mesh.get_surface_count() > 0:
+		_lod_hull = MeshInstance3D.new()
+		_lod_hull.mesh = hull_mesh
+		_lod_hull.material_override = mat
+		_lod_hull.visible = false
+		_glb_root.add_child(_lod_hull)
+	var turret_mesh := turret_st.commit()
+	if turret_mesh != null and turret_mesh.get_surface_count() > 0:
+		_lod_turret = MeshInstance3D.new()
+		_lod_turret.mesh = turret_mesh
+		_lod_turret.material_override = mat
+		_lod_turret.visible = false
+		_turret_node.add_child(_lod_turret)
+
+func _append_lod_mesh(st: SurfaceTool, mi: MeshInstance3D, root: Node3D) -> void:
+	var t := Transform3D.IDENTITY
+	var n: Node = mi
+	while n != null and n != root:
+		if n is Node3D:
+			t = (n as Node3D).transform * t
+		n = n.get_parent()
+	for s in mi.mesh.get_surface_count():
+		st.append_from(mi.mesh, s, t)
+
+func set_lod(mode: int) -> void:
+	if _lod_hull == null or _glb_root == null:
+		return
+	var proxy := mode >= 1
+	if mode == _lod_mode:
+		return
+	_lod_mode = mode
+	for mi in _all_meshes(_glb_root):
+		if mi == _lod_hull or mi == _lod_turret:
+			continue
+		mi.visible = not proxy
+	_lod_hull.visible = proxy
+	if _lod_turret != null:
+		_lod_turret.visible = proxy
 
 ## Finds track and wheel meshes in the baked GLB by node name. Side is
 ## guessed from left/right tokens in the name; unknown sides follow the

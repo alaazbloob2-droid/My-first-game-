@@ -1,0 +1,472 @@
+class_name MatchDirector
+extends Node
+## Battle orchestrator: two teams of tanks on the Battlefield, WT-style team
+## spotting, tickets + respawns, kill feed, scoring, staggered AI think and
+## per-tank visual LOD so 32v32 stays playable on a phone.
+##
+## Team 0 = player's team (blue), team 1 = enemy (red). The player respawns
+## from their garage-owned tanks with 6 lives per battle; AI tanks respawn
+## from a shared team ticket pool.
+
+signal kill_added(text: String, color: Color)
+signal match_ended(result: Dictionary)
+
+const SPOT_INTERVAL := 0.25
+const RESPAWN_DELAY := 9.0
+const AI_BASE_TICKETS := 40
+
+var world: Battlefield
+var main: Node
+var progress: PlayerProgress
+
+var tanks: Array = []
+var ai_tanks: Array = []
+var player: Tank = null
+
+var team_size := 32
+var player_lives := 6
+var tickets := {"blue": AI_BASE_TICKETS, "red": AI_BASE_TICKETS}
+var scores := {"blue": 0, "red": 0}
+var match_time := 900.0
+var match_active := false
+var started_at := 0
+
+var spotted := {"blue": {}, "red": {}}
+var _spot_timer := 0.0
+var _respawn_queue: Array = []
+var _shot_log: Array = []
+var _player_perf := {"kills": 0, "assists": 0, "damage": 0.0, "spots": 0, "deaths": 0}
+var _player_spotted_ids := {}
+var _rng := RandomNumberGenerator.new()
+var _live_lods := 0
+
+func setup(p_world: Battlefield, p_main: Node, p_progress: PlayerProgress) -> void:
+	world = p_world
+	main = p_main
+	progress = p_progress
+	_rng.randomize()
+
+func view_range() -> float:
+	match world.weather:
+		"fog":
+			return 260.0
+		"rain":
+			return 400.0
+		"overcast":
+			return 480.0
+		_:
+			return 620.0
+
+func begin(player_tank_id: String, p_team_size := 32) -> void:
+	clear_all()
+	team_size = p_team_size
+	player_lives = 6
+	tickets = {"blue": AI_BASE_TICKETS, "red": AI_BASE_TICKETS}
+	scores = {"blue": 0, "red": 0}
+	match_time = 900.0
+	match_active = true
+	_respawn_queue.clear()
+	_shot_log.clear()
+	_player_perf = {"kills": 0, "assists": 0, "damage": 0.0, "spots": 0, "deaths": 0}
+	_player_spotted_ids.clear()
+	started_at = Time.get_ticks_msec()
+	spawn_player(player_tank_id)
+	for i in team_size - 1:
+		spawn_ai(0, i + 1)
+	for i in team_size:
+		spawn_ai(1, i)
+	_spot_timer = SPOT_INTERVAL
+
+func clear_all() -> void:
+	for t in tanks:
+		if is_instance_valid(t):
+			t.queue_free()
+	tanks.clear()
+	ai_tanks.clear()
+	player = null
+	spotted = {"blue": {}, "red": {}}
+
+func spawn_player(tank_id: String) -> void:
+	var t := PlayerController.new()
+	t.name = "PlayerTank"
+	main.add_child(t)
+	main.player = t
+	var base: Dictionary = GameData.TANKS.get(tank_id, {})
+	var data: Dictionary = progress.apply_to_data(tank_id, base) if progress != null and not base.is_empty() else base
+	t.setup_with_data(tank_id, true, data)
+	t.team = 0
+	t.player_controlled = true
+	var p := world.spawn_point(0, 0, team_size)
+	t.global_position = p
+	t.rotation.y = PI
+	t.shell_spawner = Callable(main, "spawn_shell")
+	t.knocked_out.connect(_on_tank_killed.bind(t))
+	tanks.append(t)
+	player = t
+
+func spawn_ai(team: int, index: int) -> void:
+	var id := _pick_ai_tank(team)
+	if id == "":
+		return
+	var t := TargetTank.new()
+	t.name = "AI_%d_%d" % [team, index]
+	main.add_child(t)
+	var base: Dictionary = GameData.TANKS.get(id, {})
+	var data: Dictionary = progress.apply_to_data(id, base) if progress != null and not base.is_empty() else base
+	data = _ai_upgrades(data, id)
+	t.setup_with_data(id, false, data)
+	t.team = team
+	t.player_controlled = false
+	t.global_position = world.spawn_point(team, index, team_size)
+	t.rotation.y = 0.0 if team == 1 else PI
+	t.shell_spawner = Callable(main, "spawn_shell")
+	t.knocked_out.connect(_on_tank_killed.bind(t))
+	tanks.append(t)
+	ai_tanks.append(t)
+	t.configure_ai(world, self)
+	if world.weather != "":
+		t.brain.hold_pos = Vector3.ZERO
+
+func _pick_ai_tank(team: int) -> String:
+	if GameData.TANK_ORDER.is_empty():
+		return ""
+	var ref := player.tank_id if player != null else GameData.TANK_ORDER[0]
+	var ref_level := int(GameData.TANKS[ref].get("level", 1)) if GameData.TANKS.has(ref) else 1
+	var pool: Array = []
+	for id in GameData.TANK_ORDER:
+		var lvl := int(GameData.TANKS[id].get("level", 1))
+		var w := 1.0
+		if lvl == ref_level:
+			w = 3.0
+		elif lvl == ref_level - 1 or lvl == ref_level + 1:
+			w = 2.0
+		elif absi(lvl - ref_level) <= 2:
+			w = 0.6
+		else:
+			w = 0.08
+		var nat: String = GameData.TANKS[id].get("nation", "")
+		var ally: bool = (nat == String(GameData.TANKS[ref].get("nation", ""))) == (team == 0)
+		if not ally:
+			w *= 0.35
+		pool.append({"id": id, "w": w})
+	var total := 0.0
+	for e in pool:
+		total += e["w"]
+	var roll := _rng.randf() * total
+	for e in pool:
+		roll -= e["w"]
+		if roll <= 0.0:
+			return e["id"]
+	return pool[0]["id"]
+
+## AI tanks roll synthetic module upgrades weighted by tier so late tanks
+## feel fully crewed and tuned, like real top-tier opponents.
+func _ai_upgrades(data: Dictionary, id: String) -> Dictionary:
+	var lvl := int(GameData.TANKS.get(id, {}).get("level", 1))
+	var ups: Dictionary = {}
+	for k in ["speed_mult", "traverse_mult", "reload_mult", "pen_mult", "dispersion_mult", "spot_mult", "blast_mult"]:
+		ups[k] = 1.0
+	var budget := clampi(lvl - 1, 0, 3)
+	var keys := GameData.MODULE_UPGRADES.keys()
+	keys.shuffle()
+	for i in mini(budget, keys.size()):
+		var tiers: Array = GameData.MODULE_UPGRADES[keys[i]]["tiers"]
+		var tier := _rng.randi_range(1, tiers.size())
+		for j in tier:
+			for k in tiers[j]:
+				if k in ["name", "cost"]:
+					continue
+				ups[k] = ups.get(k, 1.0) * tiers[j][k]
+	data["upgrades"] = ups
+	return data
+
+# -------------------------------------------------------------- per-frame ----
+
+func update(dt: float) -> void:
+	if not match_active:
+		return
+	match_time -= dt
+	_spot_timer -= dt
+	if _spot_timer <= 0.0:
+		_spot_timer = SPOT_INTERVAL
+		_update_spotting()
+		_update_player_focus()
+	_process_respawns(dt)
+	_update_lod()
+	if match_time <= 0.0:
+		_finish()
+
+func think_and_physics(dt: float) -> void:
+	for t in ai_tanks:
+		if is_instance_valid(t):
+			t.think(dt)
+	for t in tanks:
+		if is_instance_valid(t):
+			t.physics_update(dt, world)
+	world.try_break_props(player)
+
+func shell_candidates(pos: Vector3, reach: float) -> Array:
+	var out: Array = []
+	for t in tanks:
+		if is_instance_valid(t) and t.alive and t.global_position.distance_to(pos) < reach + 40.0:
+			out.append(t)
+	return out
+
+# --------------------------------------------------------------- spotting ----
+
+func _team_of(t: Tank) -> String:
+	return "blue" if t.team == 0 else "red"
+
+func _enemy_team(t: Tank) -> String:
+	return "red" if t.team == 0 else "blue"
+
+func spotted_enemies_of(t: Tank) -> Array:
+	var out: Array = []
+	var set: Dictionary = spotted.get(_team_of(t), {})
+	for id in set:
+		var e = set[id]
+		if is_instance_valid(e) and e.alive:
+			out.append(e)
+	return out
+
+func is_spotted_for_player(t: Tank) -> bool:
+	var set: Dictionary = spotted.get("blue", {})
+	return set.has(t.get_instance_id())
+
+func _update_spotting() -> void:
+	var view := view_range()
+	var blue_viewers: Array = []
+	var red_viewers: Array = []
+	for t in tanks:
+		if is_instance_valid(t) and t.alive:
+			if t.team == 0:
+				blue_viewers.append(t)
+			else:
+				red_viewers.append(t)
+	for team_key in ["blue", "red"]:
+		var viewers: Array = blue_viewers if team_key == "blue" else red_viewers
+		var enemies: Array = red_viewers if team_key == "blue" else blue_viewers
+		var new_set := {}
+		for e in enemies:
+			var best_d := 1e18
+			var best_viewer: Tank = null
+			for v in viewers:
+				var d: float = v.global_position.distance_to(e.global_position)
+				if d < best_d:
+					best_d = d
+					best_viewer = v
+			if best_viewer == null:
+				continue
+			var range_mult: float = float(best_viewer.data.get("upgrades", {}).get("spot_mult", 1.0))
+			var detect := view * range_mult
+			if e.player_controlled:
+				detect *= 1.1
+			if best_d > detect:
+				continue
+			var from: Vector3 = best_viewer.global_position + Vector3(0, 2.2, 0)
+			var to: Vector3 = e.global_position + Vector3(0, 1.4, 0)
+			if best_d < 130.0 or not world.los_blocked(from, to):
+				new_set[e.get_instance_id()] = e
+				if e.player_controlled == false and team_key == "blue" and not _player_spotted_ids.has(e.get_instance_id()):
+					_player_spotted_ids[e.get_instance_id()] = true
+					_player_perf["spots"] += 1
+		spotted[team_key] = new_set
+
+func _update_player_focus() -> void:
+	if main == null or player == null or not is_instance_valid(player):
+		return
+	var best: Tank = null
+	var best_d := 1e18
+	var set: Dictionary = spotted.get("blue", {})
+	for id in set:
+		var e = set[id]
+		if is_instance_valid(e) and e.alive:
+			var d: float = player.global_position.distance_to(e.global_position)
+			if d < best_d:
+				best_d = d
+				best = e
+	main.call("set_focus_target", best)
+
+# ------------------------------------------------------------------ events ---
+
+func register_shot(shooter: Tank, victim: Tank) -> void:
+	_shot_log.append({
+		"shooter": shooter.get_instance_id(), "victim": victim.get_instance_id(),
+		"time": Time.get_ticks_msec(), "shooter_ref": shooter, "victim_ref": victim,
+	})
+	if _shot_log.size() > 400:
+		_shot_log.pop_front()
+
+func track_hit(shooter: Tank, victim: Tank, report: Dictionary) -> void:
+	if shooter == player and victim != player:
+		var dmg := 0.0
+		if report.has("shell"):
+			dmg = float(report["shell"].get("damage", 0.0))
+		match String(report.get("result", "")):
+			"pen":
+				_player_perf["damage"] += dmg
+			"blast":
+				_player_perf["damage"] += dmg * 0.5
+
+func _on_tank_killed(kill_info: Dictionary, victim: Tank) -> void:
+	if not match_active:
+		return
+	var killer: Tank = null
+	var ki: Dictionary = kill_info.get("info", {})
+	if ki.has("tank") and is_instance_valid(ki["tank"]):
+		killer = ki["tank"]
+	var killer_team := "red" if victim.team == 0 else "blue"
+	if victim.team == 0:
+		tickets["blue"] = maxi(0, tickets["blue"] - 1)
+	else:
+		tickets["red"] = maxi(0, tickets["red"] - 1)
+	if killer != null and killer.team != victim.team:
+		scores[_team_of(killer)] += 1
+	if victim == player:
+		_player_perf["deaths"] += 1
+		player_lives -= 1
+	elif killer == player:
+		_player_perf["kills"] += 1
+		kill_added.emit("YOU DESTROYED %s" % victim.display_name.to_upper(), Color(0.95, 0.85, 0.4))
+		_credit_assists(victim)
+	elif killer != null and killer.team == 0:
+		kill_added.emit("%s destroyed %s" % [killer.display_name, victim.display_name], Color(0.7, 0.85, 1.0))
+	else:
+		kill_added.emit("%s destroyed %s" % [killer.display_name if killer != null else "Enemy", victim.display_name], Color(1.0, 0.6, 0.5))
+	spotted["blue"].erase(victim.get_instance_id())
+	spotted["red"].erase(victim.get_instance_id())
+	if victim.team != 0 or tickets["blue"] > 0:
+		if victim != player or player_lives > 0:
+			if victim != player and tickets[_team_of(victim)] > 0:
+				_respawn_queue.append({"t": RESPAWN_DELAY, "team": victim.team, "id": victim.tank_id})
+	if tickets["red"] <= 0 and scores["blue"] > scores["red"]:
+		_finish()
+	elif tickets["blue"] <= 0 and player_lives <= 0:
+		_finish()
+
+func _credit_assists(victim: Tank) -> void:
+	var vid := victim.get_instance_id()
+	var now := Time.get_ticks_msec()
+	var helpers := {}
+	for s in _shot_log:
+		if s["victim"] == vid and now - int(s["time"]) < 25000:
+			if s["shooter"] != player.get_instance_id():
+				helpers[s["shooter"]] = true
+			elif s["shooter"] == player.get_instance_id():
+				pass
+	if not helpers.is_empty():
+		_player_perf["assists"] += 1
+		kill_added.emit("ASSIST: +team damage share", Color(0.75, 0.9, 0.7))
+
+func _process_respawns(dt: float) -> void:
+	for i in range(_respawn_queue.size() - 1, -1, -1):
+		_respawn_queue[i]["t"] -= dt
+		if _respawn_queue[i]["t"] <= 0.0:
+			var req: Dictionary = _respawn_queue.pop_at(i)
+			if match_active and tickets[_team_key(req["team"])] > 0:
+				var t := TargetTank.new()
+				t.name = "AI_re_%d" % i
+				main.add_child(t)
+				var base: Dictionary = GameData.TANKS.get(req["id"], {})
+				var data: Dictionary = progress.apply_to_data(req["id"], base) if progress != null and not base.is_empty() else base
+				data = _ai_upgrades(data, req["id"])
+				t.setup_with_data(req["id"], false, data)
+				t.team = req["team"]
+				t.global_position = world.spawn_point(req["team"], _rng.randi_range(0, team_size), team_size)
+				t.rotation.y = 0.0 if req["team"] == 1 else PI
+				t.shell_spawner = Callable(main, "spawn_shell")
+				t.knocked_out.connect(_on_tank_killed.bind(t))
+				tanks.append(t)
+				ai_tanks.append(t)
+				t.configure_ai(world, self)
+
+func _team_key(team: int) -> String:
+	return "blue" if team == 0 else "red"
+
+## Player requests respawn in tank_id (from HUD respawn screen).
+func respawn_player(tank_id: String) -> bool:
+	if not match_active or player_lives <= 0 or player == null:
+		return false
+	if not progress.is_owned(tank_id):
+		return false
+	player.queue_free()
+	tanks.erase(player)
+	player = null
+	spawn_player(tank_id)
+	main.call("on_player_respawned")
+	return true
+
+# --------------------------------------------------------------------- LOD ---
+
+const LOD_NEAR := 260.0
+const LOD_MID := 520.0
+
+func _update_lod() -> void:
+	if player == null or not is_instance_valid(player):
+		return
+	var cam_pos: Vector3 = main.call("camera_position")
+	_live_lods = 0
+	for t in tanks:
+		if not is_instance_valid(t):
+			continue
+		var d: float = cam_pos.distance_to(t.global_position)
+		if t == player:
+			t.set_visual_lod(0)
+			continue
+		if d < LOD_NEAR:
+			t.set_visual_lod(0)
+			_live_lods += 1
+		elif d < LOD_MID:
+			t.set_visual_lod(1)
+		else:
+			t.set_visual_lod(2)
+
+# ------------------------------------------------------------------ results --
+
+func arty_high_arc(tank: Tank) -> bool:
+	return tank.tank_id in ["m109a3", "rusart"]
+
+func objective_for(tank: Tank) -> Vector3:
+	return world.settlements[0]["pos"]
+
+func player_repair_bill() -> int:
+	if player == null or not is_instance_valid(player):
+		return 0
+	var bill := 0.0
+	for m in player.modules.values():
+		var dmg_frac := 1.0 - clampf(float(m["hp"]) / maxf(0.01, float(m["max"])), 0.0, 1.0)
+		bill += float(m["repair"]) * dmg_frac
+	var base := float(GameData.economy(player.tank_id)["repair"])
+	var overall := 1.0 - player.hp_fraction()
+	return int(round(base + bill * 2.0 + base * overall * 0.8))
+
+func player_perf() -> Dictionary:
+	var perf := _player_perf.duplicate()
+	perf["tank_id"] = player.tank_id if player != null else progress.selected
+	perf["win"] = scores["blue"] >= scores["red"] and tickets["blue"] > 0
+	perf["repair_bill"] = player_repair_bill()
+	perf["crew_alive"] = player.crew_alive_count() if player != null and is_instance_valid(player) else 0
+	return perf
+
+func team_status() -> Dictionary:
+	var blue_alive := 0
+	var red_alive := 0
+	for t in tanks:
+		if is_instance_valid(t) and t.alive:
+			if t.team == 0:
+				blue_alive += 1
+			else:
+				red_alive += 1
+	return {
+		"blue_alive": blue_alive, "red_alive": red_alive,
+		"blue_tickets": tickets["blue"], "red_tickets": tickets["red"],
+		"score_blue": scores["blue"], "score_red": scores["red"],
+		"time": maxf(0.0, match_time),
+	}
+
+func _finish() -> void:
+	if not match_active:
+		return
+	match_active = false
+	var win: bool = int(scores["blue"]) >= int(scores["red"]) and int(tickets["blue"]) > 0
+	match_ended.emit({"win": win, "scores": scores.duplicate(), "tickets": tickets.duplicate()})

@@ -1361,7 +1361,150 @@ const TANKS := {
 	},
 }
 
-# ------------------------------------------------------------- ballistics ---
+# ----------------------------------------------------------- progression ----
+
+## Tech-tree lines per nation. menu_ui.gd renders one column per line inside
+## the nation tab; progression.gd uses these to route research points.
+const LINES := {
+	"Germany": [
+		{"id": "mbt", "name": "Main battle tanks", "tanks": ["leopard_1", "leopard_2a4", "leopard_2a6"]},
+	],
+	"America": [
+		{"id": "mbt", "name": "Main battle tanks", "tanks": ["m60a3", "m1a2"]},
+		{"id": "light", "name": "Light tanks", "tanks": ["sheridan", "m10_booker"]},
+		{"id": "ifv", "name": "Infantry fighting", "tanks": ["m2_bradley"]},
+		{"id": "arty", "name": "Artillery", "tanks": ["m109a3"]},
+	],
+	"Russia": [
+		{"id": "mbt", "name": "Main battle tanks", "tanks": ["t64b", "t64bv", "t84bm"]},
+		{"id": "apc", "name": "Wheeled / APC", "tanks": ["btr82a", "btr4e"]},
+		{"id": "arty", "name": "Artillery", "tanks": ["rusart"]},
+	],
+}
+
+## Line helper: which line (and column order) a tank sits in.
+static func tank_line(tank_id: String) -> Dictionary:
+	for nation in LINES:
+		for i in range(LINES[nation].size()):
+			if tank_id in LINES[nation][i]["tanks"]:
+				return {"nation": nation, "line": LINES[nation][i], "column": i}
+	return {}
+
+## Economy sizing: getting a new tank must feel earned. RP curve grows fast
+## with tier; silver gates the final unlock. Repair bills scale with value.
+const ECONOMY := {
+	"leopard_1": {"rp": 0, "silver": 0, "repair": 120},
+	"m60a3": {"rp": 0, "silver": 0, "repair": 120},
+	"btr82a": {"rp": 0, "silver": 0, "repair": 90},
+	"sheridan": {"rp": 2400, "silver": 18000, "repair": 160},
+	"btr4e": {"rp": 2600, "silver": 20000, "repair": 170},
+	"m10_booker": {"rp": 3200, "silver": 26000, "repair": 210},
+	"t64b": {"rp": 3800, "silver": 30000, "repair": 250},
+	"m2_bradley": {"rp": 4200, "silver": 34000, "repair": 240},
+	"m109a3": {"rp": 4800, "silver": 38000, "repair": 230},
+	"rusart": {"rp": 4800, "silver": 38000, "repair": 240},
+	"leopard_2a4": {"rp": 6400, "silver": 52000, "repair": 330},
+	"t64bv": {"rp": 7000, "silver": 56000, "repair": 340},
+	"m1a2": {"rp": 9600, "silver": 78000, "repair": 420},
+	"leopard_2a6": {"rp": 11000, "silver": 88000, "repair": 460},
+	"t84bm": {"rp": 12500, "silver": 99000, "repair": 500},
+}
+
+## Module upgrade tree shared by every tank. Each upgrade has tiers with a
+## silver price and stat multipliers applied by progression.gd when the
+## player fields the tank. "turret": true affects gun handling only.
+const MODULE_UPGRADES := {
+	"suspension": {
+		"name": "Suspension", "short": "SUS",
+		"tiers": [
+			{"name": "Torsion retune", "cost": 3500, "speed_mult": 1.06, "traverse_mult": 1.05},
+			{"name": "Hydro-gas pistons", "cost": 9000, "speed_mult": 1.12, "traverse_mult": 1.10},
+		],
+	},
+	"engine": {
+		"name": "Engine", "short": "ENG",
+		"tiers": [
+			{"name": "Turbo tune", "cost": 4200, "speed_mult": 1.08},
+			{"name": "Powerpack swap", "cost": 11000, "speed_mult": 1.16},
+		],
+	},
+	"gun": {
+		"name": "Gun", "short": "GUN",
+		"tiers": [
+			{"name": "Chrome bore", "cost": 5000, "pen_mult": 1.05},
+			{"name": "High-pressure tube", "cost": 13000, "pen_mult": 1.10},
+		],
+	},
+	"rammer": {
+		"name": "Loader assist", "short": "LDR",
+		"tiers": [
+			{"name": "Assisted rammer", "cost": 5500, "reload_mult": 0.92},
+			{"name": "Auto-rammer drive", "cost": 14000, "reload_mult": 0.85},
+		],
+	},
+	"fcs": {
+		"name": "Fire control", "short": "FCS",
+		"turret": true,
+		"tiers": [
+			{"name": "LRF retrofit", "cost": 6000, "dispersion_mult": 0.88, "traverse_mult": 1.08},
+			{"name": "Digital ballistic computer", "cost": 15000, "dispersion_mult": 0.75, "traverse_mult": 1.15},
+		],
+	},
+	"optics": {
+		"name": "Optics", "short": "OPT",
+		"turret": true,
+		"tiers": [
+			{"name": "Thermal sight", "cost": 7000, "spot_mult": 0.85},
+			{"name": "Commander independent sight", "cost": 16000, "spot_mult": 0.7},
+		],
+	},
+	"ammo": {
+		"name": "Ammo", "short": "AMO",
+		"turret": true,
+		"tiers": [
+			{"name": "Improved propellant", "cost": 7500, "pen_mult": 1.04, "blast_mult": 1.10},
+			{"name": "Top-tier munitions", "cost": 18000, "pen_mult": 1.08, "blast_mult": 1.20},
+		],
+	},
+}
+
+## Crew skills (XP perks). progression.gd buys ranks with crew XP earned in
+## battle; tank.gd already multiplies handling by crew skill factors.
+const CREW_SKILLS := {
+	"driver": {
+		"name": "Driver",
+		"skills": [
+			{"id": "offroad", "name": "Off-road driving", "per_rank": 0.05, "max": 3},
+			{"id": "clutch", "name": "Clutch braking", "per_rank": 0.05, "max": 3},
+		],
+	},
+	"gunner": {
+		"name": "Gunner",
+		"skills": [
+			{"id": "aiming", "name": "Smooth aiming", "per_rank": 0.06, "max": 3},
+			{"id": "deadeye", "name": "Deadeye", "per_rank": 0.05, "max": 3},
+		],
+	},
+	"commander": {
+		"name": "Commander",
+		"skills": [
+			{"id": "eagle", "name": "Eagle eye", "per_rank": 0.06, "max": 3},
+			{"id": "jack", "name": "Jack of all trades", "per_rank": 0.05, "max": 3},
+		],
+	},
+	"loader": {
+		"name": "Loader",
+		"skills": [
+			{"id": "muscle", "name": "Muscle memory", "per_rank": 0.06, "max": 3},
+			{"id": "safety", "name": "Ammo handling", "per_rank": 0.05, "max": 3},
+		],
+	},
+}
+
+static func economy(tank_id: String) -> Dictionary:
+	return ECONOMY.get(tank_id, {"rp": 3000, "silver": 24000, "repair": 200})
+
+## ------------------------------------------------------------- ballistics ---
 
 ## Effective line-of-sight thickness of a plate in mm, after normalization.
 static func los_thickness(thick: float, angle_deg: float, normalize_deg: float, caliber: float) -> float:

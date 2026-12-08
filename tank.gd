@@ -20,6 +20,8 @@ var model: TankModel
 var rng := RandomNumberGenerator.new()
 var is_player := false
 var alive := true
+var team := 0
+var player_controlled := false
 var display_name: String
 
 # --- driving state ---
@@ -57,6 +59,30 @@ var death_cause := ""
 var smoke_emitter: CPUParticles3D
 var fire_emitter: CPUParticles3D
 var _blob: MeshInstance3D
+
+func setup_with_data(id: String, player: bool, data_override: Dictionary = {}) -> void:
+	setup(id, player)
+	if not data_override.is_empty():
+		data = data_override
+	if not data.has("upgrades"):
+		data["upgrades"] = {}
+
+## Fielded upgrade / crew-skill multiplier from data["upgrades"] (progression).
+func up(key: String) -> float:
+	return float(data.get("upgrades", {}).get(key, 1.0))
+
+func base_dispersion() -> float:
+	return 0.35 * up("dispersion_mult")
+
+## Visual LOD: 0 = full GLB, 1 = merged proxy, 2 = proxy + no particles.
+func set_visual_lod(mode: int) -> void:
+	if model != null:
+		model.set_lod(mode)
+	var far := mode >= 2
+	if smoke_emitter != null:
+		smoke_emitter.emitting = smoke_emitter.emitting and not far
+	if fire_emitter != null:
+		fire_emitter.emitting = fire_emitter.emitting and not far
 
 func setup(id: String, player: bool) -> void:
 	tank_id = id
@@ -113,6 +139,29 @@ func setup(id: String, player: bool) -> void:
 
 	_blob = Effects.make_blob_shadow(data["hull"]["width"] + 0.5, data["hull"]["length"] + 0.8)
 	add_child(_blob)
+
+## Rough combat effectiveness: module health + surviving crew, for AI
+## retreat decisions and UI readiness readouts.
+func hp_fraction() -> float:
+	var tot := 0.0
+	var mx := 0.0
+	for m in modules.values():
+		tot += float(m["hp"])
+		mx += float(m["max"])
+	if mx <= 0.0:
+		return 1.0
+	var crew_frac := float(crew_alive_count()) / maxf(1.0, float(crew.size()))
+	return clampf((tot / mx) * 0.7 + crew_frac * 0.3, 0.0, 1.0)
+
+func vel_vector() -> Vector3:
+	var fwd: Vector3 = global_transform.basis * Vector3(0, 0, 1)
+	return fwd * forward_speed
+
+func gun_pivot_global() -> Vector3:
+	var gp := model.gun_pivot()
+	if gp != null:
+		return gp.global_position
+	return global_position + Vector3(0, 1.8, 0)
 
 func crew_alive_count() -> int:
 	var n := 0
@@ -698,7 +747,7 @@ func cycle_shell() -> void:
 	shell_index = (shell_index + 1) % gun["shells"].size()
 
 func reload_time() -> float:
-	var t: float = gun["reload"]
+	var t: float = gun["reload"] * up("reload_mult")
 	if crew.has("loader"):
 		if not crew["loader"]["alive"]:
 			t *= 2.6
@@ -745,7 +794,12 @@ func try_fire() -> Dictionary:
 	var pitch_off := deg_to_rad(rng.randf_range(-spread_deg, spread_deg))
 	var right := (basis * Vector3(1, 0, 0)).normalized()
 	dir = (Basis(Vector3.UP, yaw_off) * (Basis(right, pitch_off) * dir)).normalized()
-	var sh := current_shell()
+	var sh: Dictionary = current_shell().duplicate(true)
+	var mech := GameData.mechanic(sh)
+	if up("pen_mult") != 1.0:
+		_scale_pen(sh, mech, up("pen_mult"))
+	if sh.has("blast_radius") and up("blast_mult") != 1.0:
+		sh["blast_radius"] = float(sh["blast_radius"]) * up("blast_mult")
 	var speed: float = sh["vel"] * rng.randf_range(0.98, 1.02)
 	reload_left = reload_time()
 	dispersion = minf(dispersion + 0.8, 2.2)
@@ -917,7 +971,7 @@ func _update_damage(dt: float) -> void:
 		reload_left = maxf(0.0, reload_left - dt)
 	if _mg_cd > 0.0:
 		_mg_cd = maxf(0.0, _mg_cd - dt)
-	dispersion = maxf(0.35, dispersion - dt * 1.4)
+	dispersion = maxf(base_dispersion(), dispersion - dt * 1.4)
 	if not alive:
 		return
 	var repair_speed := 0.5 + 0.5 * (float(crew_alive_count()) / maxf(1.0, crew.size()))
@@ -961,7 +1015,7 @@ func _steer_curve(raw: float) -> float:
 	return signf(raw) * (0.15 + 0.85 * pow(n, 1.7))
 
 func _update_driving(dt: float, world: Node3D) -> void:
-	var max_speed: float = data["max_speed"] * speed_mult()
+	var max_speed: float = data["max_speed"] * speed_mult() * up("speed_mult")
 	var s := _steer_curve(steer_in)
 	var t := clampf(throttle_in, -1.0, 1.0)
 	var pivot_authority := (1.0 - absf(t) * 0.75) * 0.62
@@ -996,8 +1050,10 @@ func _update_driving(dt: float, world: Node3D) -> void:
 	fwd = fwd.normalized()
 	var new_pos := global_position + fwd * forward_speed * dt
 	new_pos = world.push_out_obstacles(self, new_pos)
-	new_pos.x = clampf(new_pos.x, -380.0, 380.0)
-	new_pos.z = clampf(new_pos.z, -380.0, 380.0)
+	var bnd_v = world.get("bounds")
+	var bnd: float = (float(bnd_v) - 12.0) if bnd_v != null else 380.0
+	new_pos.x = clampf(new_pos.x, -bnd, bnd)
+	new_pos.z = clampf(new_pos.z, -bnd, bnd)
 	ground_h = world.ground_height(new_pos.x, new_pos.z)
 	new_pos.y = ground_h
 	global_position = new_pos
@@ -1006,7 +1062,7 @@ func _update_driving(dt: float, world: Node3D) -> void:
 	model.spin_wheels(forward_speed, dt, spin_l, spin_r)
 
 func _update_gun(dt: float) -> void:
-	var tm := traverse_mult()
+	var tm := traverse_mult() * up("traverse_mult")
 	var max_trav: float = gun["traverse_speed"] * tm
 	var accel_t: float = gun["traverse_accel"] * tm
 	var diff := wrapf(aim_yaw_target - turret_yaw, -PI, PI)

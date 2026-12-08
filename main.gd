@@ -1,7 +1,8 @@
 extends Node3D
-## Panzerwagen entry point. Builds the world, both tanks, camera, HUD and
-## menu, then runs the battle loop: tank physics, ballistic shells, hits,
-## effects, sound and UI state.
+## Panzerwagen entry point. Builds the 4x4 km battlefield, the match
+## director (32v32 teams, spotting, tickets, respawn), camera, HUD and menu,
+## then runs the battle loop: tank physics, ballistic shells, hits, effects,
+## sound and UI state.
 
 const STATE_MENU := 0
 const STATE_BATTLE := 1
@@ -12,9 +13,11 @@ const G := 9.81
 var state: int = STATE_MENU
 var settings := GameSettings.new()
 var audio: AudioManager
-var world: BattleWorld
+var world: Battlefield
 var player: PlayerController
-var target: TargetTank
+var target: Tank
+var match_dir: MatchDirector
+var progress: PlayerProgress
 var rig: CameraRig
 var hud: BattleHud
 var menu: MenuUi
@@ -39,45 +42,29 @@ const CREW_NAMES := {
 	"driver": "DRIVER", "loader": "LOADER",
 }
 
-const PEER := {}
-
-## Opponent id for a given tank: explicit PEER map first, then any other
-## roster entry, else the same tank (mirrored duel). Empty roster -> "".
-func _peer_id(tank_id: String) -> String:
-	if PEER.has(tank_id) and GameData.TANKS.has(PEER[tank_id]):
-		return PEER[tank_id]
-	for id in GameData.TANK_ORDER:
-		if id != tank_id:
-			return id
-	return tank_id if GameData.TANKS.has(tank_id) else ""
-
 func _ready() -> void:
 	rng.randomize()
 	settings.load_settings()
 
-	world = BattleWorld.new()
+	progress = PlayerProgress.new()
+	progress.name = "Progress"
+	add_child(progress)
+
+	world = Battlefield.new()
 	world.name = "World"
 	add_child(world)
 	world.build()
 
-	if not GameData.TANK_ORDER.is_empty() and GameData.TANKS.has(settings.player_tank):
-		player = PlayerController.new()
-		player.name = "PlayerTank"
-		add_child(player)
-		player.setup(settings.player_tank, true)
-
-		target = TargetTank.new()
-		target.name = "TargetTank"
-		add_child(target)
-		target.setup(_peer_id(settings.player_tank), false)
-		target.brain = TargetTank.Brain.IDLE
+	match_dir = MatchDirector.new()
+	match_dir.name = "Match"
+	add_child(match_dir)
+	match_dir.setup(world, self, progress)
+	match_dir.match_ended.connect(_on_match_ended)
+	match_dir.kill_added.connect(_on_kill_added)
 
 	rig = CameraRig.new()
 	rig.name = "CameraRig"
 	add_child(rig)
-	if player != null:
-		player.rig = rig
-		player.game = self
 
 	audio = AudioManager.new()
 	audio.name = "Audio"
@@ -89,9 +76,10 @@ func _ready() -> void:
 	hud.name = "Hud"
 	add_child(hud)
 	hud.game = self
-	hud.tank = player
 	hud.build()
 	hud.menu_requested.connect(toggle_pause)
+	hud.respawn_selected.connect(_on_respawn_selected)
+	hud.results_done.connect(_on_results_done)
 
 	menu = MenuUi.new()
 	menu.name = "Menu"
@@ -102,32 +90,98 @@ func _ready() -> void:
 	menu.exit_to_garage_pressed.connect(exit_to_garage)
 	menu.tank_selected.connect(_on_tank_selected)
 
-	if player != null and target != null:
-		player.shell_spawner = Callable(self, "spawn_shell")
-		target.shell_spawner = Callable(self, "spawn_shell")
-		player.fired.connect(_on_player_fired_signal)
-		target.damaged.connect(_on_tank_damaged)
-		player.damaged.connect(_on_tank_damaged)
-		target.knocked_out.connect(_on_target_killed)
-		player.knocked_out.connect(_on_player_killed)
-		player.shell_toggled.connect(_on_shell_toggled)
-		player.mg_fired.connect(_on_mg_fired)
+	if not GameData.TANK_ORDER.is_empty() and GameData.TANKS.has(progress.selected):
+		match_dir.spawn_player(progress.selected)
+		_wire_player()
 
 	apply_video_settings()
-	_place_tanks()
 	menu.show_page("garage")
 	hud.visible = false
 	rig.target = player
+	hud.tank = player
 	if OS.get_environment("PW_AUTOTEST") != "":
 		_autotest.call_deferred()
 	if OS.get_environment("PW_UITEST") != "":
 		_uitest.call_deferred()
 	if OS.get_environment("PW_CAMTEST") != "":
 		_camtest.call_deferred()
+	if OS.get_environment("PW_MATCHTEST") != "":
+		_matchtest.call_deferred()
+
+func _wire_player() -> void:
+	if player == null:
+		return
+	player.rig = rig
+	player.game = self
+	player.shell_spawner = Callable(self, "spawn_shell")
+	player.can_fire = state == STATE_BATTLE
+	if not player.fired.is_connected(_on_player_fired_signal):
+		player.fired.connect(_on_player_fired_signal)
+	if not player.shell_toggled.is_connected(_on_shell_toggled):
+		player.shell_toggled.connect(_on_shell_toggled)
+	if not player.mg_fired.is_connected(_on_mg_fired):
+		player.mg_fired.connect(_on_mg_fired)
+	if not player.knocked_out.is_connected(_on_player_killed):
+		player.knocked_out.connect(_on_player_killed)
+	rig.target = player
+	hud.tank = player
+
+func set_focus_target(t: Tank) -> void:
+	if _test_mode() and target != null and is_instance_valid(target):
+		return
+	target = t
+
+## Legacy duel target for PW_AUTOTEST: an idle tank 65 m ahead of the player,
+## driven by match physics so the deep damage model can be exercised directly.
+func _spawn_duel_target() -> void:
+	if target != null and is_instance_valid(target):
+		target.queue_free()
+	target = null
+	if player == null or not is_instance_valid(player):
+		return
+	var ids: Array = GameData.TANK_ORDER
+	var peer: String = ""
+	for id in ids:
+		if id != progress.selected:
+			peer = id
+			break
+	if peer == "":
+		peer = progress.selected
+	if peer == "" or not GameData.TANKS.has(peer):
+		return
+	var t := TargetTank.new()
+	t.name = "TargetTank"
+	add_child(t)
+	var base: Dictionary = GameData.TANKS.get(peer, {})
+	var data: Dictionary = progress.apply_to_data(peer, base) if not base.is_empty() else base
+	t.setup_with_data(peer, false, data)
+	t.team = 1
+	var fwd: Vector3 = player.global_transform.basis * Vector3(0, 0, 1)
+	var pos: Vector3 = player.global_position + fwd * 65.0
+	pos.y = world.terrain_height(pos.x, pos.z)
+	t.global_position = pos
+	t.rotation.y = PI
+	t.shell_spawner = Callable(self, "spawn_shell")
+	target = t
+
+func _on_kill_added(text: String, color: Color) -> void:
+	if hud.has_method("add_kill_feed"):
+		hud.add_kill_feed(text, color)
+
+func camera_position() -> Vector3:
+	if rig != null and rig.cam != null:
+		return rig.cam.global_position
+	return global_position
+
+func on_player_respawned() -> void:
+	_wire_player()
+	player.can_fire = true
+	rig.snap_behind(player)
+	hud.hide_respawn()
 
 func _camtest() -> void:
 	await get_tree().create_timer(1.0).timeout
-	if player == null or target == null:
+	if player == null:
 		print("CAMTEST: SKIP empty roster")
 		get_tree().quit(0)
 		return
@@ -152,7 +206,7 @@ func _camtest() -> void:
 
 func _uitest() -> void:
 	await get_tree().create_timer(1.0).timeout
-	if player == null or target == null:
+	if player == null:
 		print("UITEST: SKIP empty roster")
 		get_tree().quit(0)
 		return
@@ -257,14 +311,14 @@ func _uitest() -> void:
 func _autotest() -> void:
 	await get_tree().create_timer(1.0).timeout
 	print("PWTEST: state=", state)
-	if player == null or target == null:
+	if player == null:
 		print("PWTEST: SKIP empty roster")
 		print("PWTEST: PASS (empty roster)")
 		get_tree().quit(0)
 		return
 	start_battle()
 	await get_tree().create_timer(1.0).timeout
-	print("PWTEST: battle started, player=", player.global_position, " target=", target.global_position)
+	print("PWTEST: battle started, player=", player, " target=", target)
 	var td: Dictionary = target.data
 	var tur_y: float = td["turret"]["pivot"].y + 0.1
 	var hull_y: float = td["hull"]["top"] * 0.55
@@ -299,6 +353,55 @@ func _autotest() -> void:
 	print("PWTEST: PASS")
 	get_tree().quit(0)
 
+func _matchtest() -> void:
+	await get_tree().create_timer(1.0).timeout
+	print("MATCHTEST: start")
+	start_battle()
+	await get_tree().create_timer(2.0).timeout
+	print("MATCHTEST: tanks=", match_dir.tanks.size(), " ai=", match_dir.ai_tanks.size())
+	for i in match_dir.tanks.size():
+		var t: Tank = match_dir.tanks[i]
+		if not is_instance_valid(t) or not t.alive:
+			continue
+		var side := 1.0 if t.team == 0 else -1.0
+		var pos := Vector3(-160.0 + float(i % 4) * 100.0, 0.0, side * 230.0)
+		pos.y = world.terrain_height(pos.x, pos.z)
+		t.global_position = pos
+	await get_tree().create_timer(6.0).timeout
+	print("MATCHTEST: spotted blue=", match_dir.spotted["blue"].size(), " red=", match_dir.spotted["red"].size())
+	print("MATCHTEST: shells=", shells.size())
+	await get_tree().create_timer(24.0).timeout
+	var st: Dictionary = match_dir.team_status()
+	print("MATCHTEST: status=", st)
+	print("MATCHTEST: feed=", hud.kill_feed.size())
+	var hp_line := ""
+	for t in match_dir.tanks:
+		if is_instance_valid(t):
+			hp_line += "%s=%.2f " % [t.display_name.substr(0, 10), t.hp_fraction()]
+	print("MATCHTEST: hp=", hp_line)
+	var victim: Tank = null
+	for t in match_dir.tanks:
+		if is_instance_valid(t) and t.alive and t != player and t.team == 1:
+			victim = t
+			break
+	if victim != null:
+		victim._die({"tank": match_dir.tanks[1], "shell": {"name": "test"}, "result": "pen", "modules": [], "crew": [], "trace": []}, "pen")
+		await get_tree().create_timer(1.0).timeout
+		print("MATCHTEST: kill ok, feed=", hud.kill_feed.size(), " red_tickets=", match_dir.tickets["red"])
+	if player != null and player.alive:
+		player._die({"tank": match_dir.tanks.back(), "shell": {"name": "test"}, "result": "pen", "modules": [], "crew": [], "trace": []}, "pen")
+		await get_tree().create_timer(1.0).timeout
+		print("MATCHTEST: player death ok, lives=", match_dir.player_lives)
+		var owned: Array = progress.owned.duplicate()
+		if owned.size() > 0:
+			var ok: bool = match_dir.respawn_player(owned[0])
+			await get_tree().create_timer(1.5).timeout
+			print("MATCHTEST: respawn ok=", ok, " player_alive=", player != null and player.alive, " tanks=", match_dir.tanks.size())
+	print("MATCHTEST: player_alive=", player.alive, " player_pos=", player.global_position)
+	print("MATCHTEST: focus=", target.display_name if target != null else "none")
+	print("MATCHTEST: PASS")
+	get_tree().quit(0)
+
 func _crew_summary(t: Tank) -> String:
 	var parts: Array[String] = []
 	for id in t.crew:
@@ -307,6 +410,8 @@ func _crew_summary(t: Tank) -> String:
 	return ", ".join(parts)
 
 func _aim_at_target(height := 2.0, x_off := 0.0) -> void:
+	if target == null:
+		return
 	var aim_point := target.global_position + Vector3(x_off, height, 0)
 	var to_t := aim_point - player.gun_tip()
 	var flat := sqrt(to_t.x * to_t.x + to_t.z * to_t.z)
@@ -324,18 +429,6 @@ func _module_summary(t: Tank) -> String:
 		parts.append("%s=%.0f" % [id, t.modules[id]["hp"]])
 	return ", ".join(parts)
 
-func _place_tanks() -> void:
-	if player == null or target == null:
-		return
-	player.global_position = Vector3(0, 0, 55)
-	player.rotation.y = PI
-	target.global_position = Vector3(0, 0, -75)
-	target.rotation.y = 0.0
-	player.vel_l = 0.0
-	player.vel_r = 0.0
-	target.vel_l = 0.0
-	target.vel_r = 0.0
-
 func apply_video_settings() -> void:
 	world.set_shadows(settings.shadows)
 	world.set_post_fx(settings.glow)
@@ -344,13 +437,22 @@ func apply_video_settings() -> void:
 # ------------------------------------------------------------------- state ---
 
 func start_battle() -> void:
-	if player == null or target == null:
+	if player == null:
 		return
 	state = STATE_BATTLE
-	reset_field()
-	hud.visible = true
-	menu.show_page("none")
+	var size := 32
+	if _test_mode():
+		size = 1
+	if OS.get_environment("PW_MATCHTEST") != "":
+		size = 4
+	match_dir.begin(progress.selected, size)
+	_wire_player()
 	player.can_fire = true
+	if _test_mode():
+		_spawn_duel_target()
+	hud.visible = true
+	hud.reset_battle_ui()
+	menu.show_page("none")
 	rig.snap_behind(player)
 	audio.play_ui("ui_click", -6.0)
 
@@ -361,6 +463,7 @@ func exit_to_garage() -> void:
 	menu.show_page("garage")
 	if player != null:
 		player.can_fire = false
+	match_dir.match_active = false
 	reset_field()
 	audio.update_engine(0.0, 0.0, 0.016, false)
 
@@ -377,22 +480,54 @@ func reset_field() -> void:
 	_end_killcam()
 	rig.set_scoped(false)
 	hud.pen_info = {"show": false}
-	if player == null or target == null:
+	if player == null:
 		return
-	player.repair_all()
-	target.repair_all()
-	_place_tanks()
+	var size := 32
+	if _test_mode():
+		size = 1
+	if OS.get_environment("PW_MATCHTEST") != "":
+		size = 4
+	var was_active := state == STATE_BATTLE
+	match_dir.begin(progress.selected, size)
+	_wire_player()
+	player.can_fire = was_active
+	if _test_mode():
+		_spawn_duel_target()
 	for s in shells:
 		s.queue_free()
 	shells.clear()
 	world.clear_decals()
-	for b in world.breakables:
-		if b.get("gone", false):
-			b["gone"] = false
-			b["node"].visible = true
 	rig.snap_behind(player)
 	hud.xray_time = 0.0
 	hud.popups.clear()
+
+func _on_tank_selected(tank_id: String) -> void:
+	if player == null or not GameData.TANKS.has(tank_id):
+		return
+	progress.select_tank(tank_id)
+	player.setup_with_data(tank_id, true, progress.apply_to_data(tank_id, GameData.TANKS[tank_id]))
+	player.global_position = world.spawn_point(0, 0, 32)
+	player.rotation.y = PI
+	player.vel_l = 0.0
+	player.vel_r = 0.0
+	player.forward_speed = 0.0
+	rig.target = player
+	rig.snap_behind(player)
+	audio.play_ui("ui_click", -6.0)
+
+func _on_respawn_selected(tank_id: String) -> void:
+	if not match_dir.respawn_player(tank_id):
+		hud.add_popup("RESPAWN UNAVAILABLE", Color(0.9, 0.4, 0.3), 2.5)
+
+func _on_results_done() -> void:
+	exit_to_garage()
+
+func _on_match_ended(result: Dictionary) -> void:
+	_end_killcam()
+	state = STATE_PAUSED
+	var breakdown: Dictionary = progress.apply_match_rewards(match_dir.player_perf())
+	hud.show_results(result, match_dir.player_perf(), breakdown)
+	audio.play_ui("ui_click", -4.0)
 
 # ------------------------------------------------------------------- input ---
 
@@ -419,10 +554,12 @@ func _process(dt: float) -> void:
 		_fps_time = 0.0
 	hud.target = target
 	hud.cam = rig.cam
+	if match_dir != null:
+		hud.match_status = match_dir.team_status()
 	_menu_orbit += dt * 0.12
 
 func _physics_process(dt: float) -> void:
-	if player == null or target == null:
+	if player == null or match_dir == null or match_dir.tanks.is_empty():
 		return
 	if state == STATE_MENU:
 		var orbit := player.global_position + Vector3(sin(_menu_orbit) * 13.0, 4.6, cos(_menu_orbit) * 13.0)
@@ -435,23 +572,27 @@ func _physics_process(dt: float) -> void:
 		_killcam_update(dt)
 
 	if state == STATE_BATTLE:
-		target.think(dt)
-	player.physics_update(dt, world)
-	target.physics_update(dt, world)
-	world.try_break_props(player)
+		match_dir.update(dt)
+		match_dir.think_and_physics(dt)
+		if target != null and is_instance_valid(target) and target.alive and not match_dir.tanks.has(target):
+			target.think(dt)
+			target.physics_update(dt, world)
 	_update_shells(dt)
 
 	rig.update_camera(dt)
 	_pen_timer -= dt
 	if _pen_timer <= 0.0:
 		_pen_timer = 0.12
-		if state == STATE_BATTLE and player.alive and target.alive:
+		if state == STATE_BATTLE and player.alive and target != null and is_instance_valid(target) and target.alive:
 			hud.pen_info = player.aim_probe(target)
 		else:
 			hud.pen_info = {"show": false}
 	audio.update_engine(player.throttle_in, player.forward_speed, dt, state == STATE_BATTLE)
-	var tdist := player.global_position.distance_to(target.global_position)
-	audio.update_music(dt, true, target.alive, tdist < 220.0)
+	var tdist := 500.0
+	if target != null and is_instance_valid(target):
+		tdist = player.global_position.distance_to(target.global_position)
+	audio.update_music(dt, true, target != null and target.alive, tdist < 220.0)
+	world.update_weather(rig.cam)
 
 # ------------------------------------------------------------------ shells ---
 
@@ -460,6 +601,9 @@ func spawn_shell(shot: Dictionary) -> void:
 	add_child(s)
 	s.setup(shot["shell"], shot["pos"], shot["vel"], shot["owner"])
 	shells.append(s)
+	if shells.size() > 90:
+		shells[0].queue_free()
+		shells.pop_front()
 
 func on_player_fired() -> void:
 	var tip := player.gun_tip()
@@ -476,7 +620,6 @@ func _on_mg_fired(pos: Vector3) -> void:
 	audio.play("shot", pos, -10.0, randf_range(1.5, 1.7))
 
 func _update_shells(dt: float) -> void:
-	var tanks: Array = [player, target]
 	for i in range(shells.size() - 1, -1, -1):
 		var s := shells[i]
 		s.life -= dt
@@ -491,11 +634,16 @@ func _update_shells(dt: float) -> void:
 		var seg_len := seg.length()
 		var dir := s.vel.normalized()
 		var dbg := OS.get_environment("PW_DEBUG") != ""
-		if dbg and target.alive and from.distance_to(target.global_position) < 30.0:
-			print("PWDBG: shell near target pos=", from, " vel=", s.vel)
 		var best_hit := {}
 		var best_t := INF
-		for t in tanks:
+		var hit_list: Array = match_dir.tanks.duplicate()
+		if target != null and is_instance_valid(target) and not hit_list.has(target):
+			hit_list.append(target)
+		for t in hit_list:
+			if not is_instance_valid(t) or not t.alive:
+				continue
+			if t.global_position.distance_to(from) > seg_len + 30.0:
+				continue
 			var h: Dictionary = t.segment_hit(from, to)
 			if not h.is_empty() and h["dist"] < best_t:
 				best_t = h["dist"]
@@ -516,9 +664,10 @@ func _update_shells(dt: float) -> void:
 					print("PWDBG: ground hit at ", gp, " shooter=", s.shooter.name)
 				Effects.dirt_puff(self, gp)
 				audio.play("dirt", gp, -6.0, randf_range(0.9, 1.1))
-				if s.shell_def["type"] == "he":
+				if String(s.shell_def["type"]) == "he":
 					_he_ground_blast(gp, s)
 				world.spawn_decal(gp + Vector3(0, 0.02, 0), Vector3.UP, 1.6, Color(0.25, 0.23, 0.2, 0.5))
+				world.blast_trees(gp, 9.0)
 			elif not best_hit.is_empty():
 				_resolve_tank_hit(s, best_hit, dir)
 			s.queue_free()
@@ -529,21 +678,26 @@ func _update_shells(dt: float) -> void:
 		s.step_visual()
 
 func _he_ground_blast(point: Vector3, s: Shell) -> void:
-	Effects.explosion(self, point, 1.1)
-	audio.play("explosion", point, 0.0, randf_range(0.9, 1.1))
+	var near_cam := point.distance_to(camera_position()) < 500.0
+	if near_cam:
+		Effects.explosion(self, point, 1.1)
+		audio.play("explosion", point, 0.0, randf_range(0.9, 1.1))
 	var info := {"tank": s.shooter, "shell": s.shell_def, "result": "blast",
 		"modules": [], "crew": [], "trace": [], "detonation": false, "fire": false}
-	for t: Tank in [player, target]:
-		var d := t.global_position.distance_to(point)
-		if d < s.shell_def["blast_radius"] * 1.6:
+	for t in match_dir.tanks:
+		if not is_instance_valid(t) or not t.alive:
+			continue
+		var d: float = t.global_position.distance_to(point)
+		if d < float(s.shell_def["blast_radius"]) * 1.6:
 			t.surface_blast(point, s.shell_def, info)
+	world.blast_trees(point, float(s.shell_def["blast_radius"]) * 1.2)
 	if s.shooter == player and info["modules"].size() > 0:
 		_report_hit(info)
 
 func _resolve_tank_hit(s: Shell, hit: Dictionary, dir: Vector3) -> void:
-	if OS.get_environment("PW_DEBUG") != "":
-		print("PWDBG: tank hit ", hit["id"], " on ", hit["tank"].name)
 	var victim: Tank = hit["tank"]
+	if OS.get_environment("PW_DEBUG") != "":
+		print("PWDBG: tank hit victim=", victim.display_name, " shooter=", s.shooter.name, " plate=", hit.get("plate", "?"))
 	hit["flight"] = s.traveled + hit["dist"]
 	var report: Dictionary = victim.resolve_impact(s.shell_def, hit, dir)
 	report["shot_from"] = s.origin
@@ -551,23 +705,25 @@ func _resolve_tank_hit(s: Shell, hit: Dictionary, dir: Vector3) -> void:
 	var normal: Vector3 = report["normal"]
 	var by_player: bool = s.shooter == player
 	var on_player: bool = victim == player
+	var near_cam := point.distance_to(camera_position()) < 450.0
 
-	match report["result"]:
-		"pen":
-			Effects.impact_sparks(self, point, normal)
-			Effects.armor_chips(self, point, normal)
-			audio.play("pen", point, 0.0, randf_range(0.95, 1.05))
-			world.spawn_decal(point, normal, 0.5, Color(0.1, 0.1, 0.1, 0.7))
-		"era", "slat":
-			Effects.explosion(self, point, 0.55)
-			Effects.impact_sparks(self, point, normal)
-			audio.play("explosion", point, -4.0, randf_range(1.1, 1.3))
-		"ric":
-			Effects.impact_sparks(self, point, normal)
-			audio.play("ricochet", point, 1.0, randf_range(0.9, 1.15))
-		"nonpen":
-			Effects.armor_chips(self, point, normal)
-			audio.play("clank", point, 0.0, randf_range(0.95, 1.05))
+	if near_cam or by_player or on_player:
+		match report["result"]:
+			"pen":
+				Effects.impact_sparks(self, point, normal)
+				Effects.armor_chips(self, point, normal)
+				audio.play("pen", point, 0.0, randf_range(0.95, 1.05))
+				world.spawn_decal(point, normal, 0.5, Color(0.1, 0.1, 0.1, 0.7))
+			"era", "slat":
+				Effects.explosion(self, point, 0.55)
+				Effects.impact_sparks(self, point, normal)
+				audio.play("explosion", point, -4.0, randf_range(1.1, 1.3))
+			"ric":
+				Effects.impact_sparks(self, point, normal)
+				audio.play("ricochet", point, 1.0, randf_range(0.9, 1.15))
+			"nonpen":
+				Effects.armor_chips(self, point, normal)
+				audio.play("clank", point, 0.0, randf_range(0.95, 1.05))
 
 	if report["detonation"]:
 		Effects.big_detonation(self, victim.global_position + Vector3(0, 1.5, 0))
@@ -578,11 +734,13 @@ func _resolve_tank_hit(s: Shell, hit: Dictionary, dir: Vector3) -> void:
 	if report.get("fire", false):
 		audio.play("fire_loop", victim.global_position, -2.0)
 
+	match_dir.track_hit(s.shooter, victim, report)
+
 	if by_player:
 		_report_hit(report)
 		if settings.xray_replays and report["result"] != "ric":
 			hud.show_xray(report)
-			if not _test_mode():
+			if not _test_mode() and not victim.alive:
 				_start_killcam(report)
 	elif on_player:
 		hud.show_hit_flash()
@@ -737,36 +895,15 @@ func _on_shell_toggled() -> void:
 		hud.shell_btn.text = sh
 	audio.play_ui("ui_click", -8.0)
 
-func _on_tank_damaged(_info: Dictionary) -> void:
-	pass
-
-func _on_tank_selected(tank_id: String) -> void:
-	if player == null or target == null:
-		return
-	if tank_id == player.tank_id:
-		return
-	player.setup(tank_id, true)
-	target.setup(_peer_id(tank_id), false)
-	target.brain = TargetTank.Brain.IDLE
-	_place_tanks()
-	rig.target = player
-	audio.play_ui("ui_click", -6.0)
-
-func _on_target_killed(kill_info: Dictionary) -> void:
-	hud.add_popup("TARGET DESTROYED", Color(0.95, 0.85, 0.4), 3.5)
-	settings.wins += 1
-	settings.save_settings()
-	menu.refresh_garage()
-	if kill_info["cause"] != "ammo":
-		Effects.explosion(self, target.global_position + Vector3(0, 1.2, 0), 1.4)
-		audio.play("explosion", target.global_position, 3.0)
-
 func _on_player_killed(kill_info: Dictionary) -> void:
 	hud.add_popup("YOUR TANK WAS DESTROYED", Color(0.95, 0.3, 0.25), 5.0)
 	if kill_info["cause"] != "ammo":
 		Effects.explosion(self, player.global_position + Vector3(0, 1.2, 0), 1.4)
 		audio.play("explosion", player.global_position, 3.0)
-	hud.add_popup("PRESS RESET TO CONTINUE", Color(0.8, 0.8, 0.75), 6.0)
+	if match_dir.player_lives > 0:
+		hud.show_respawn(progress.owned, match_dir.player_lives)
+	else:
+		match_dir._finish()
 
 func _watch_performance(fps_val: float) -> void:
 	if state != STATE_BATTLE:

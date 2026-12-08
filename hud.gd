@@ -15,6 +15,7 @@ var root: Control
 var fire_btn: Button
 var shell_btn: Button
 var reset_btn: Button
+var scope_btn: Button
 var pause_btn: Button
 
 var popups: Array = []
@@ -45,6 +46,8 @@ func build() -> void:
 	shell_btn.pressed.connect(_shell_pressed)
 	reset_btn = _make_button("RESET", Vector2(0.855, 0.03), Vector2(0.135, 0.075), 18)
 	reset_btn.pressed.connect(_reset_pressed)
+	scope_btn = _make_button("SCOPE", Vector2(0.855, 0.115), Vector2(0.135, 0.075), 18)
+	scope_btn.pressed.connect(_scope_pressed)
 	pause_btn = _make_button("| |", Vector2(0.02, 0.03), Vector2(0.10, 0.075), 20)
 	pause_btn.pressed.connect(func(): menu_requested.emit())
 
@@ -57,6 +60,10 @@ func _fire_up() -> void:
 func _shell_pressed() -> void:
 	if tank:
 		tank.on_hud_shell()
+
+func _scope_pressed() -> void:
+	if tank:
+		tank.toggle_scope()
 
 func _reset_pressed() -> void:
 	if game:
@@ -128,6 +135,9 @@ func _on_draw() -> void:
 		_draw_popups(vp)
 		if game.settings.xray_replays:
 			_draw_xray(vp)
+		var rig := rig_ref()
+		if rig and rig.scoped:
+			_draw_scope(vp)
 		if hit_flash > 0.0:
 			root.draw_rect(Rect2(Vector2.ZERO, vp), Color(0.8, 0.1, 0.05, 0.28 * hit_flash), false, 14.0)
 	if game.settings.show_fps:
@@ -282,6 +292,33 @@ func _draw_joystick(vp: Vector2) -> void:
 	root.draw_circle(origin, 6.0, COL_HUD_DIM)
 	root.draw_arc(origin, 96.0, 0, TAU, 40, Color(COL_HUD.r, COL_HUD.g, COL_HUD.b, 0.25), 2.0)
 	root.draw_circle(origin + vec * 96.0, 26.0, Color(COL_HUD.r, COL_HUD.g, COL_HUD.b, 0.3))
+
+func _draw_scope(vp: Vector2) -> void:
+	var c := vp * 0.5
+	var r := minf(vp.x, vp.y) * 0.44
+	root.draw_rect(Rect2(Vector2(0, 0), Vector2(vp.x, c.y - r)), Color(0.02, 0.02, 0.02, 0.96))
+	root.draw_rect(Rect2(Vector2(0, c.y + r), Vector2(vp.x, vp.y - c.y - r)), Color(0.02, 0.02, 0.02, 0.96))
+	root.draw_rect(Rect2(Vector2(0, c.y - r), Vector2(c.x - r, 2.0 * r)), Color(0.02, 0.02, 0.02, 0.96))
+	root.draw_rect(Rect2(Vector2(c.x + r, c.y - r), Vector2(vp.x - c.x - r, 2.0 * r)), Color(0.02, 0.02, 0.02, 0.96))
+	root.draw_arc(c, r, 0, TAU, 64, Color(0.05, 0.05, 0.05), 8.0)
+	root.draw_arc(c, r - 5.0, 0, TAU, 64, Color(0.55, 0.6, 0.5, 0.55), 1.5)
+	var col := Color(0.15, 0.2, 0.14, 0.95)
+	var len := r * 0.92
+	root.draw_line(c + Vector2(-len, 0), c + Vector2(-12, 0), col, 1.6)
+	root.draw_line(c + Vector2(12, 0), c + Vector2(len, 0), col, 1.6)
+	root.draw_line(c + Vector2(0, -len), c + Vector2(0, -12), col, 1.6)
+	root.draw_line(c + Vector2(0, 12), c + Vector2(0, len), col, 1.6)
+	for i in 5:
+		var d := r * 0.18 * float(i + 1)
+		var w := 12.0 - float(i) * 1.6
+		root.draw_line(c + Vector2(-w, d), c + Vector2(w, d), col, 1.3)
+		root.draw_line(c + Vector2(d, -w), c + Vector2(d, w), col, 1.3)
+	root.draw_line(c + Vector2(-r * 0.28, r * 0.62), c + Vector2(-r * 0.16, r * 0.62), Color(0.85, 0.4, 0.2, 0.9), 2.0)
+	root.draw_line(c + Vector2(r * 0.16, r * 0.62), c + Vector2(r * 0.28, r * 0.62), Color(0.85, 0.4, 0.2, 0.9), 2.0)
+	root.draw_line(c + Vector2(-r * 0.22, r * 0.66), c + Vector2(-r * 0.22, r * 0.58), Color(0.85, 0.4, 0.2, 0.9), 2.0)
+	root.draw_line(c + Vector2(r * 0.22, r * 0.66), c + Vector2(r * 0.22, r * 0.58), Color(0.85, 0.4, 0.2, 0.9), 2.0)
+	root.draw_circle(c, 1.6, Color(0.9, 0.3, 0.2, 0.95))
+	root.draw_string(_font(13), c + Vector2(-len, -8), "4.0x", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.55, 0.6, 0.5, 0.7))
 
 func _draw_popups(vp: Vector2) -> void:
 	var y := vp.y * 0.34

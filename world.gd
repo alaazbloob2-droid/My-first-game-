@@ -36,25 +36,30 @@ func _build_environment() -> void:
 	e.sky = sky
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	e.ambient_light_sky_contribution = 1.0
-	e.ambient_light_energy = 1.0
+	e.ambient_light_energy = 1.12
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	e.tonemap_exposure = 1.0
+	e.tonemap_exposure = 1.06
 	e.fog_enabled = true
-	e.fog_light_color = Color(0.66, 0.69, 0.72)
-	e.fog_density = 0.0009
-	e.fog_sky_affect = 0.35
+	e.fog_light_color = Color(0.64, 0.68, 0.72)
+	e.fog_density = 0.0013
+	e.fog_sky_affect = 0.42
+	e.glow_enabled = true
+	e.glow_intensity = 0.55
+	e.glow_bloom = 0.08
+	e.glow_hdr_threshold = 1.05
 	e.adjustment_enabled = true
-	e.adjustment_saturation = 0.96
-	e.adjustment_contrast = 1.04
+	e.adjustment_saturation = 1.04
+	e.adjustment_contrast = 1.06
 	_env.environment = e
 	add_child(_env)
 
 	_shadow_light = DirectionalLight3D.new()
 	_shadow_light.rotation_degrees = Vector3(-52, 32, 0)
-	_shadow_light.light_energy = 1.15
-	_shadow_light.light_color = Color(1.0, 0.97, 0.9)
+	_shadow_light.light_energy = 1.2
+	_shadow_light.light_color = Color(1.0, 0.96, 0.88)
 	_shadow_light.shadow_enabled = false
 	_shadow_light.directional_shadow_max_distance = 90.0
+	_shadow_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	add_child(_shadow_light)
 
 func set_shadows(on: bool) -> void:

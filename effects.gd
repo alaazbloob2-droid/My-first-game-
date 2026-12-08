@@ -75,9 +75,23 @@ static func one_shot_burst(parent: Node3D, pos: Vector3, color: Color, count: in
 	p.finished.connect(p.queue_free)
 	return p
 
+static func flash_light(parent: Node3D, pos: Vector3, color: Color, energy: float, duration: float, dist: float) -> void:
+	var l := OmniLight3D.new()
+	l.light_color = color
+	l.light_energy = energy
+	l.omni_range = dist
+	l.shadow_enabled = false
+	parent.add_child(l)
+	l.global_position = pos
+	var tw := l.create_tween()
+	tw.tween_property(l, "light_energy", 0.0, duration).set_ease(Tween.EASE_OUT)
+	tw.tween_callback(l.queue_free)
+
 static func muzzle_flash(parent: Node3D, pos: Vector3, dir: Vector3, power: float) -> void:
-	one_shot_burst(parent, pos + dir * 0.4, Color(1.0, 0.85, 0.4, 0.9), int(14 * power), 9.0 * power, 0.14, Vector3(0.16, 0.16, 0.16), Vector3.ZERO)
-	one_shot_burst(parent, pos + dir * 0.9, Color(0.75, 0.72, 0.68, 0.5), int(8 * power), 3.5, 0.9, Vector3(0.4, 0.4, 0.4), Vector3(0, 1.2, 0))
+	one_shot_burst(parent, pos + dir * 0.4, Color(1.0, 0.85, 0.4, 0.9), int(20 * power), 11.0 * power, 0.16, Vector3(0.18, 0.18, 0.18), Vector3.ZERO)
+	one_shot_burst(parent, pos + dir * 1.1, Color(1.0, 0.6, 0.2, 0.8), int(10 * power), 5.0 * power, 0.3, Vector3(0.3, 0.3, 0.3), Vector3.ZERO)
+	one_shot_burst(parent, pos + dir * 1.4, Color(0.78, 0.75, 0.70, 0.55), int(14 * power), 3.2, 1.6, Vector3(0.5, 0.5, 0.5), Vector3(0, 1.0, 0))
+	flash_light(parent, pos + dir * 1.2, Color(1.0, 0.75, 0.4), 3.2 * power, 0.22, 16.0)
 
 static func impact_sparks(parent: Node3D, pos: Vector3, normal: Vector3) -> void:
 	one_shot_burst(parent, pos + normal * 0.05, Color(1.0, 0.8, 0.35, 0.95), 16, 14.0, 0.35, Vector3(0.07, 0.07, 0.07), Vector3(0, -9.0, 0))
@@ -89,13 +103,17 @@ static func dirt_puff(parent: Node3D, pos: Vector3) -> void:
 	one_shot_burst(parent, pos + Vector3(0, 0.2, 0), Color(0.5, 0.48, 0.42, 0.75), 18, 6.0, 0.9, Vector3(0.28, 0.28, 0.28), Vector3(0, -2.0, 0))
 
 static func explosion(parent: Node3D, pos: Vector3, power: float) -> void:
-	one_shot_burst(parent, pos, Color(1.0, 0.7, 0.25, 0.95), int(22 * power), 10.0 * power, 0.5, Vector3(0.3, 0.3, 0.3), Vector3(0, 2.0, 0))
-	one_shot_burst(parent, pos + Vector3(0, 0.6, 0), Color(0.16, 0.15, 0.14, 0.7), int(18 * power), 4.0 * power, 1.8, Vector3(0.7, 0.7, 0.7) * power, Vector3(0, 2.5, 0))
-	one_shot_burst(parent, pos, Color(1.0, 0.95, 0.7, 0.9), int(10 * power), 16.0 * power, 0.2, Vector3(0.12, 0.12, 0.12), Vector3.ZERO)
+	one_shot_burst(parent, pos, Color(1.0, 0.7, 0.25, 0.95), int(26 * power), 11.0 * power, 0.55, Vector3(0.34, 0.34, 0.34), Vector3(0, 2.0, 0))
+	one_shot_burst(parent, pos + Vector3(0, 0.6, 0), Color(0.16, 0.15, 0.14, 0.7), int(22 * power), 4.5 * power, 2.1, Vector3(0.8, 0.8, 0.8) * power, Vector3(0, 2.8, 0))
+	one_shot_burst(parent, pos, Color(1.0, 0.95, 0.7, 0.9), int(12 * power), 17.0 * power, 0.22, Vector3(0.12, 0.12, 0.12), Vector3.ZERO)
+	one_shot_burst(parent, pos + Vector3(0, 0.2, 0), Color(0.45, 0.40, 0.32, 0.8), int(14 * power), 7.0, 1.1, Vector3(0.25, 0.25, 0.25), Vector3(0, -4.0, 0))
+	flash_light(parent, pos + Vector3(0, 0.8, 0), Color(1.0, 0.6, 0.25), 2.6 * power, 0.35, 14.0 * power)
 
 static func big_detonation(parent: Node3D, pos: Vector3) -> void:
-	explosion(parent, pos, 2.2)
-	one_shot_burst(parent, pos + Vector3(0, 1.5, 0), Color(0.9, 0.35, 0.1, 0.8), 30, 12.0, 1.2, Vector3(0.4, 0.4, 0.4), Vector3(0, 6.0, 0))
+	explosion(parent, pos, 2.4)
+	one_shot_burst(parent, pos + Vector3(0, 1.5, 0), Color(0.9, 0.35, 0.1, 0.8), 36, 13.0, 1.3, Vector3(0.45, 0.45, 0.45), Vector3(0, 6.5, 0))
+	one_shot_burst(parent, pos + Vector3(0, 2.5, 0), Color(0.12, 0.11, 0.10, 0.75), 26, 5.0, 3.2, Vector3(1.6, 1.6, 1.6), Vector3(0, 3.0, 0))
+	flash_light(parent, pos + Vector3(0, 1.2, 0), Color(1.0, 0.55, 0.2), 6.0, 0.6, 26.0)
 
 static func debris_puff(parent: Node3D, pos: Vector3) -> void:
 	one_shot_burst(parent, pos, Color(0.55, 0.5, 0.42, 0.9), 14, 5.0, 0.7, Vector3(0.2, 0.2, 0.2), Vector3(0, -7.0, 0))

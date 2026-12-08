@@ -21,6 +21,13 @@ var menu: MenuUi
 
 var shells: Array[Shell] = []
 var rng := RandomNumberGenerator.new()
+var killcam_active := false
+var killcam_cam: Camera3D
+var killcam_root: Node3D
+var killcam_time := 0.0
+var killcam_dur := 2.4
+var killcam_entry := Vector3.ZERO
+var killcam_dir := Vector3.FORWARD
 var _fps_frames := 0
 var _fps_time := 0.0
 var _low_fps_time := 0.0
@@ -97,6 +104,29 @@ func _ready() -> void:
 		_autotest.call_deferred()
 	if OS.get_environment("PW_UITEST") != "":
 		_uitest.call_deferred()
+	if OS.get_environment("PW_CAMTEST") != "":
+		_camtest.call_deferred()
+
+func _camtest() -> void:
+	await get_tree().create_timer(1.0).timeout
+	start_battle()
+	await get_tree().create_timer(1.0).timeout
+	var fwd: Vector3 = player.global_transform.basis.z
+	print("CAMTEST tank_pos=", player.global_position, " fwd=", fwd)
+	print("CAMTEST cam_pos=", rig.cam.global_position, " cam_fwd=", -rig.cam.global_transform.basis.z)
+	var to_tank: Vector3 = (player.global_position + Vector3(0, 1.9, 0)) - rig.cam.global_position
+	print("CAMTEST cam_look=", (-rig.cam.global_transform.basis.z).normalized().dot(to_tank.normalized()), " cam_right=", rig.cam.global_transform.basis.x)
+	player.set_process(false)
+	var fwd0: Vector3 = fwd
+	var cam_right: Vector3 = rig.cam.global_transform.basis.x
+	player.throttle_in = 0.4
+	player.steer_in = 1.0
+	await get_tree().create_timer(2.0).timeout
+	var fwd1: Vector3 = player.global_transform.basis.z
+	var d := fwd1 - fwd0
+	print("CAMTEST steer_right dot_cam_right=", d.dot(cam_right), " => ", "SCREEN-RIGHT" if d.dot(cam_right) > 0.0 else "SCREEN-LEFT")
+	print("CAMTEST yaw_rate=", player.yaw_rate, " vel_l=", player.vel_l, " vel_r=", player.vel_r, " speed=", player.forward_speed)
+	get_tree().quit(0)
 
 func _uitest() -> void:
 	await get_tree().create_timer(1.0).timeout
@@ -286,6 +316,7 @@ func start_battle() -> void:
 	audio.play_ui("ui_click", -6.0)
 
 func exit_to_garage() -> void:
+	_end_killcam()
 	state = STATE_MENU
 	hud.visible = false
 	menu.show_page("garage")
@@ -294,6 +325,7 @@ func exit_to_garage() -> void:
 	audio.update_engine(0.0, 0.0, 0.016, false)
 
 func toggle_pause() -> void:
+	_end_killcam()
 	if state == STATE_BATTLE:
 		state = STATE_PAUSED
 		menu.show_page("pause")
@@ -302,6 +334,7 @@ func toggle_pause() -> void:
 		menu.show_page("none")
 
 func reset_field() -> void:
+	_end_killcam()
 	player.repair_all()
 	target.repair_all()
 	_place_tanks()
@@ -352,6 +385,8 @@ func _physics_process(dt: float) -> void:
 		return
 	if state == STATE_PAUSED:
 		return
+	if killcam_active:
+		_killcam_update(dt)
 
 	if state == STATE_BATTLE:
 		target.think(dt)
@@ -360,7 +395,6 @@ func _physics_process(dt: float) -> void:
 	world.try_break_props(player)
 	_update_shells(dt)
 
-	rig.cam.fov = 58.0
 	rig.update_camera(dt)
 	audio.update_engine(player.throttle_in, player.forward_speed, dt, state == STATE_BATTLE)
 	var tdist := player.global_position.distance_to(target.global_position)
@@ -455,6 +489,7 @@ func _resolve_tank_hit(s: Shell, hit: Dictionary, dir: Vector3) -> void:
 	var victim: Tank = hit["tank"]
 	hit["flight"] = s.traveled + hit["dist"]
 	var report: Dictionary = victim.resolve_impact(s.shell_def, hit, dir)
+	report["shot_from"] = s.origin
 	var point: Vector3 = report["point"]
 	var normal: Vector3 = report["normal"]
 	var by_player: bool = s.shooter == player
@@ -483,6 +518,8 @@ func _resolve_tank_hit(s: Shell, hit: Dictionary, dir: Vector3) -> void:
 		_report_hit(report)
 		if settings.xray_replays and report["result"] != "ric":
 			hud.show_xray(report)
+			if not _test_mode():
+				_start_killcam(report)
 	elif on_player:
 		hud.show_hit_flash()
 		audio.buzz(70)
@@ -490,6 +527,109 @@ func _resolve_tank_hit(s: Shell, hit: Dictionary, dir: Vector3) -> void:
 		if report["result"] == "ric":
 			text = "RICOCHET OFF %s" % String(report["plate_label"]).to_upper()
 		hud.add_popup(text, Color(0.95, 0.4, 0.3))
+
+func _test_mode() -> bool:
+	return OS.get_environment("PW_AUTOTEST") != "" or OS.get_environment("PW_UITEST") != "" or OS.get_environment("PW_CAMTEST") != ""
+
+# ----------------------------------------------------------------- killcam ---
+
+func _killcam_seg(parent: Node3D, a: Vector3, b: Vector3, thick: float, mat: Material) -> void:
+	var mid := (a + b) * 0.5
+	var len := a.distance_to(b)
+	if len < 0.05:
+		return
+	var mi := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3(thick, thick, len)
+	mi.mesh = mesh
+	mi.material_override = mat
+	parent.add_child(mi)
+	mi.position = mid
+	mi.look_at(b, Vector3.UP)
+
+func _killcam_mat(color: Color, emission: float) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.emission_enabled = true
+	m.emission = color
+	m.emission_energy_multiplier = emission
+	return m
+
+func _start_killcam(report: Dictionary) -> void:
+	if killcam_active or state != STATE_BATTLE:
+		return
+	var victim: Tank = report["tank"]
+	var entry: Vector3 = report["point"]
+	var from: Vector3 = report.get("shot_from", entry - Vector3(0, 0, 30))
+	var dir: Vector3 = (entry - from).normalized()
+	if dir.length_squared() < 0.5:
+		return
+	killcam_active = true
+	killcam_time = 0.0
+	killcam_entry = entry
+	killcam_dir = dir
+	killcam_root = Node3D.new()
+	killcam_root.name = "Killcam"
+	add_child(killcam_root)
+
+	var traj_mat := _killcam_mat(Color(1.0, 0.85, 0.4), 2.4)
+	_killcam_seg(killcam_root, from, entry, 0.06, traj_mat)
+	var spall_mat := _killcam_mat(Color(1.0, 0.32, 0.12), 2.8)
+	var pts: Array = report.get("trace3d", [])
+	for i in range(1, pts.size()):
+		_killcam_seg(killcam_root, pts[i - 1], pts[i], 0.045, spall_mat)
+	var glow_mat := StandardMaterial3D.new()
+	glow_mat.albedo_color = Color(1.0, 0.25, 0.15, 0.30)
+	glow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glow_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glow_mat.emission_enabled = true
+	glow_mat.emission = Color(1.0, 0.2, 0.1)
+	glow_mat.emission_energy_multiplier = 1.2
+	for m in report["modules"]:
+		var mod: Dictionary = victim.modules[m["id"]]
+		var mi := MeshInstance3D.new()
+		var mesh := BoxMesh.new()
+		mesh.size = mod["size"] + Vector3(0.06, 0.06, 0.06)
+		mi.mesh = mesh
+		mi.material_override = glow_mat
+		killcam_root.add_child(mi)
+		mi.global_position = victim._box_world_center(mod["turret"], mod["pos"])
+		mi.global_rotation = victim.global_rotation
+		if mod["turret"]:
+			mi.global_rotation.y += victim.turret_yaw
+
+	if killcam_cam == null:
+		killcam_cam = Camera3D.new()
+		killcam_cam.fov = 42.0
+		killcam_cam.near = 0.1
+		killcam_cam.far = 400.0
+		add_child(killcam_cam)
+	killcam_cam.current = true
+	rig.cam.current = false
+	Engine.time_scale = 0.35
+
+func _killcam_update(dt: float) -> void:
+	killcam_time += dt / maxf(0.01, Engine.time_scale)
+	var k := clampf(killcam_time / killcam_dur, 0.0, 1.0)
+	var side := killcam_dir.cross(Vector3.UP).normalized()
+	var ang := lerpf(-0.7, 0.7, k)
+	var off := (side * cos(ang) - killcam_dir * 0.75) * 6.8
+	var pos := killcam_entry + off + Vector3(0, lerpf(1.4, 2.4, k), 0)
+	killcam_cam.global_position = killcam_cam.global_position.lerp(pos, 0.25) if killcam_time > 0.05 else pos
+	killcam_cam.look_at(killcam_entry + killcam_dir * 1.2, Vector3.UP)
+	if killcam_time >= killcam_dur:
+		_end_killcam()
+
+func _end_killcam() -> void:
+	if not killcam_active:
+		return
+	killcam_active = false
+	Engine.time_scale = 1.0
+	if killcam_root and is_instance_valid(killcam_root):
+		killcam_root.queue_free()
+	killcam_root = null
+	rig.cam.current = true
 
 func _report_hit(report: Dictionary) -> void:
 	match report["result"]:

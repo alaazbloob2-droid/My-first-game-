@@ -267,27 +267,55 @@ func _resolve_ap(shell: Dictionary, hit: Dictionary, info: Dictionary, angle: fl
 		return
 
 	info["trace"] = [trace_xz]
+	info["trace3d"] = [hit["point"]]
 	var from: Vector3 = hit["point"] + shell_dir * 0.06
 	var energy := 1.0
 	var guard := 0
-	while energy > 0.18 and guard < 4:
+	var hit_ids := {}
+	while energy > 0.14 and guard < 6:
 		guard += 1
 		var found := _first_interior_hit(from, shell_dir)
 		if found.is_empty():
 			break
+		hit_ids[found["id"]] = true
 		if found["kind"] == "module":
 			_damage_module(found["id"], shell["damage"] * energy, info)
 		else:
-			_roll_crew_hit(found["id"], 0.30 + 0.25 * energy, 0.28, info)
+			_roll_crew_hit(found["id"], 0.42 + 0.33 * energy, 0.40, info)
 		var exit_local: Vector3 = global_transform.affine_inverse() * found["exit"]
 		info["trace"].append(Vector2(exit_local.z, exit_local.y))
+		info["trace3d"].append(found["exit"])
 		energy *= shell["spall_factor"]
 		from = found["exit"] + shell_dir * 0.06
+	if energy > 0.10:
+		_shatter_splash(hit["point"], shell_dir, shell["damage"], hit_ids, info)
 	if modules["ammo"]["hp"] <= 0.0 and rng.randf() < 0.75:
 		info["detonation"] = true
 		_detonate(info)
-	elif rng.randf() < 0.10 and burning <= 0.0:
+	elif rng.randf() < 0.14 and burning <= 0.0:
 		_start_fire(info, 0.5)
+
+## Post-pen fragmentation: the projectile breaks up inside and sprays the
+## fighting compartment. Damages modules near the penetration channel that
+## the main spall ray missed, plus nearby crew.
+func _shatter_splash(entry: Vector3, shell_dir: Vector3, dmg: float, hit_ids: Dictionary, info: Dictionary) -> void:
+	var entry_local: Vector3 = global_transform.affine_inverse() * entry
+	var dir_local: Vector3 = (global_transform.basis.inverse() * shell_dir).normalized()
+	var mid_local: Vector3 = entry_local + dir_local * 2.2
+	for id in modules:
+		if hit_ids.has(id) or modules[id]["hp"] <= 0.0:
+			continue
+		var mp_local: Vector3 = global_transform.affine_inverse() * _box_world_center(modules[id]["turret"], modules[id]["pos"])
+		var d := mp_local.distance_to(mid_local)
+		if d < 2.6:
+			_damage_module(id, dmg * 0.34 * (1.0 - d / 2.6), info)
+			info["trace3d"].append(_box_world_center(modules[id]["turret"], modules[id]["pos"]))
+	for id in crew:
+		if not crew[id]["alive"]:
+			continue
+		var cp_local: Vector3 = global_transform.affine_inverse() * _box_world_center(crew[id]["def"]["turret"], crew[id]["def"]["pos"])
+		if cp_local.distance_to(mid_local) < 2.2 and rng.randf() < 0.30:
+			_injure_crew(id, rng.randf() < 0.30, info)
 
 func _resolve_he(shell: Dictionary, hit: Dictionary, info: Dictionary, local_hit: Vector3, trace_xz: Vector2) -> void:
 	var los := GameData.los_thickness(hit["plate"]["thick"], 0.0, 0.0, shell["caliber"])
@@ -295,7 +323,7 @@ func _resolve_he(shell: Dictionary, hit: Dictionary, info: Dictionary, local_hit
 	if shell["pen"] >= los:
 		info["result"] = "pen"
 		info["trace"] = [trace_xz]
-		_interior_blast(local_hit, shell["blast_radius"] * 0.6, shell["damage"], info)
+		_interior_blast(local_hit, shell["blast_radius"] * 0.9, shell["damage"] * 1.1, info)
 		if modules["ammo"]["hp"] <= 0.0 and rng.randf() < 0.75:
 			info["detonation"] = true
 			_detonate(info)
@@ -635,10 +663,22 @@ func _update_damage(dt: float) -> void:
 		if burning <= 0.0:
 			fire_emitter.emitting = false
 
+func _steer_curve(raw: float) -> float:
+	var az := absf(raw)
+	const DZ := 0.12
+	if az <= DZ:
+		return 0.0
+	var n := (az - DZ) / (1.0 - DZ)
+	return signf(raw) * (0.15 + 0.85 * pow(n, 1.7))
+
 func _update_driving(dt: float, world: Node3D) -> void:
 	var max_speed: float = data["max_speed"] * speed_mult()
-	var target_l := clampf(throttle_in - steer_in, -1.0, 1.0) * max_speed
-	var target_r := clampf(throttle_in + steer_in, -1.0, 1.0) * max_speed
+	var s := _steer_curve(steer_in)
+	var t := clampf(throttle_in, -1.0, 1.0)
+	var pivot_authority := (1.0 - absf(t) * 0.75) * 0.62
+	var steer_term := s * (absf(t) * 0.55 + pivot_authority)
+	var target_l := clampf(t + steer_term, -1.0, 1.0) * max_speed
+	var target_r := clampf(t - steer_term, -1.0, 1.0) * max_speed
 	if modules["track_l"]["hp"] <= 0.0:
 		target_l = 0.0
 	if modules["track_r"]["hp"] <= 0.0:
@@ -657,8 +697,10 @@ func _update_driving(dt: float, world: Node3D) -> void:
 	_last_accel = lerpf(_last_accel, accel_now, 0.2)
 	forward_speed = new_fwd
 	var tw: float = data["track_width"]
-	var yaw_target := clampf((vel_r - vel_l) / maxf(1.0, tw) * steer_mult(), -0.95, 0.95)
-	yaw_rate = lerpf(yaw_rate, yaw_target, 1.0 - exp(-8.0 * dt))
+	var speed_ratio := clampf(absf(forward_speed) / maxf(0.1, data["max_speed"]), 0.0, 1.0)
+	var yaw_cap: float = steer_mult() * (0.62 - 0.34 * speed_ratio)
+	var yaw_target := clampf((vel_r - vel_l) / maxf(1.0, tw) * 0.35, -yaw_cap, yaw_cap)
+	yaw_rate = lerpf(yaw_rate, yaw_target, 1.0 - exp(-3.2 * dt))
 	rotate_y(yaw_rate * dt)
 	var fwd := global_transform.basis * Vector3(0, 0, 1)
 	fwd.y = 0.0

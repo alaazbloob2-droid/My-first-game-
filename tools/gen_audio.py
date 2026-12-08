@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
-"""Generates all Panzerwagen audio as small 16-bit mono WAV files (22050 Hz).
-Everything is synthesized so the repo stays free of licensed assets."""
+"""Regenerates the Panzerwagen combat SFX as 16-bit mono WAVs (22050 Hz).
+Everything is synthesized (no licensed assets). Layered design:
+sub-sweep body + noise crack + mid transient + filtered rumble tails.
+Music files are NOT touched by this script."""
 import math
 import os
 import random
@@ -28,6 +30,10 @@ def write_wav(name, samples):
     print("wrote", path, round(len(samples) / SR, 2), "s")
 
 
+def silence(dur):
+    return [0.0] * int(SR * dur)
+
+
 def env_exp(t, k):
     return math.exp(-k * t)
 
@@ -40,261 +46,211 @@ def loop_fade(samples, fade=0.05):
     return samples[:-n]
 
 
-def noise():
-    return random.uniform(-1, 1)
+def add_into(dst, src, at=0.0, gain=1.0):
+    off = int(at * SR)
+    for i, s in enumerate(src):
+        j = off + i
+        if 0 <= j < len(dst):
+            dst[j] += s * gain
+    return dst
 
 
-# ---------------------------------------------------------------- engine loop
-def gen_engine():
-    dur = 2.4
-    n = int(SR * dur)
+def sine_sweep(f0, f1, dur, decay, wob=0.0):
     out = []
-    lp = 0.0
+    phase = 0.0
+    n = int(SR * dur)
     for i in range(n):
         t = i / SR
-        rumble = (
-            0.5 * math.sin(2 * math.pi * 52 * t)
-            + 0.3 * math.sin(2 * math.pi * 104 * t + 0.7)
-            + 0.18 * math.sin(2 * math.pi * 157 * t + 1.3)
-            + 0.1 * math.sin(2 * math.pi * 209 * t + 0.2)
-        )
-        chug = 0.22 * math.sin(2 * math.pi * 13 * t) ** 2
-        raw = noise()
-        lp += 0.06 * (raw - lp)
-        s = rumble * (0.75 + chug) + lp * 0.5
-        out.append(s * 0.8)
-    write_wav("engine_loop", loop_fade(out))
+        f = f0 + (f1 - f0) * (i / n)
+        if wob > 0.0:
+            f *= 1.0 + wob * math.sin(2 * math.pi * 9.0 * t)
+        phase += 2 * math.pi * f / SR
+        out.append(math.sin(phase) * env_exp(t, decay))
+    return out
+
+
+def noise_burst(dur, decay, lp=0.25, hp=0.0):
+    out = []
+    y = 0.0
+    prev = 0.0
+    n = int(SR * dur)
+    for i in range(n):
+        t = i / SR
+        x = random.uniform(-1, 1)
+        y += lp * (x - y)
+        v = y
+        if hp > 0.0:
+            v = v - prev + hp * prev
+        prev = v
+        out.append(v * env_exp(t, decay))
+    return out
+
+
+def metallic_partials(freqs, dur, decay, detune=1.0):
+    out = silence(dur)
+    for f in freqs:
+        fr = f * detune * random.uniform(0.98, 1.02)
+        n = int(SR * dur)
+        ph = random.uniform(0, 6.28)
+        for i in range(n):
+            out[i] += math.sin(2 * math.pi * fr * i / SR + ph) * env_exp(i / SR, decay) / len(freqs)
+    return out
+
+
+def lowpass(samples, a):
+    y = 0.0
+    for i, x in enumerate(samples):
+        y += a * (x - y)
+        samples[i] = y
+    return samples
 
 
 # ---------------------------------------------------------------- cannon shot
 def gen_shot():
-    dur = 0.85
-    n = int(SR * dur)
-    out = []
-    lp = 0.0
-    lp2 = 0.0
-    for i in range(n):
-        t = i / SR
-        crack = noise() * env_exp(t, 45)
-        boom = math.sin(2 * math.pi * (70 - 30 * t) * t) * env_exp(t, 7)
-        lp += 0.04 * (noise() - lp)
-        rumble = lp * env_exp(t, 5) * 1.4
-        lp2 += 0.012 * (noise() - lp2)
-        tail = lp2 * env_exp(t, 1.8)
-        s = crack * 0.9 + boom * 1.1 + rumble + tail * 0.9
-        out.append(s)
-    write_wav("shot", out)
+    dur = 2.0
+    out = silence(dur)
+    add_into(out, sine_sweep(68, 26, 1.4, 4.5), 0.0, 1.0)
+    add_into(out, noise_burst(0.28, 22.0, lp=0.5), 0.0, 1.15)
+    add_into(out, noise_burst(0.09, 55.0, lp=0.95), 0.0, 0.9)
+    add_into(out, sine_sweep(320, 140, 0.35, 16.0), 0.0, 0.55)
+    add_into(out, noise_burst(1.5, 3.2, lp=0.10), 0.05, 0.5)
+    add_into(out, sine_sweep(50, 22, 1.2, 6.0), 0.12, 0.6)
+    return out
 
 
-# ------------------------------------------------------------------ explosion
 def gen_explosion():
-    dur = 1.5
-    n = int(SR * dur)
-    out = []
-    lp = 0.0
-    lp2 = 0.0
-    for i in range(n):
-        t = i / SR
-        lp += 0.05 * (noise() - lp)
-        lp2 += 0.01 * (noise() - lp2)
-        body = lp * env_exp(t, 4.5) * 1.6
-        sub = math.sin(2 * math.pi * (48 - 18 * t) * t) * env_exp(t, 3.5)
-        crackle = noise() * env_exp(t, 18) * 0.7
-        s = body + sub * 0.9 + crackle + lp2 * env_exp(t, 1.6)
-        out.append(s)
-    write_wav("explosion", out)
+    dur = 2.6
+    out = silence(dur)
+    add_into(out, sine_sweep(55, 18, 1.8, 3.2), 0.0, 1.0)
+    add_into(out, noise_burst(0.5, 10.0, lp=0.35), 0.0, 1.0)
+    add_into(out, noise_burst(2.2, 1.6, lp=0.08), 0.03, 0.85)
+    add_into(out, metallic_partials([410, 730, 1290], 0.8, 9.0), 0.02, 0.25)
+    for k in range(7):
+        add_into(out, noise_burst(0.05, 40.0, lp=0.6), 0.25 + k * 0.16 + random.uniform(0, 0.1), 0.30)
+    return out
 
 
 def gen_ammo_det():
-    n = int(SR * 2.2)
-    out = [0.0] * n
-    lp = 0.0
-    for i in range(n):
-        t = i / SR
-        lp += 0.05 * (noise() - lp)
-        body = lp * env_exp(t, 3.0) * 1.7
-        sub = math.sin(2 * math.pi * (55 - 20 * t) * t) * env_exp(t, 2.6)
-        out[i] += body + sub
-    random.seed(7)
-    for k in range(6):
-        start = int(SR * random.uniform(0.25, 1.3))
-        for i in range(int(SR * 0.25)):
-            if start + i < n:
-                t = i / SR
-                out[start + i] += noise() * env_exp(t, 22) * 0.5
-    write_wav("ammo_det", out)
+    dur = 3.4
+    out = silence(dur)
+    add_into(out, sine_sweep(60, 16, 2.4, 2.2), 0.0, 1.05)
+    add_into(out, noise_burst(0.6, 9.0, lp=0.4), 0.0, 1.1)
+    add_into(out, metallic_partials([780, 1240, 2100, 3160], 2.2, 3.4), 0.01, 0.4)
+    add_into(out, sine_sweep(48, 14, 2.6, 2.8), 0.55, 0.75)
+    add_into(out, noise_burst(2.6, 1.2, lp=0.07), 0.5, 0.9)
+    for k in range(10):
+        add_into(out, noise_burst(0.06, 30.0, lp=0.55), 0.3 + k * 0.22 + random.uniform(0, 0.12), 0.28)
+    return out
 
 
-# ------------------------------------------------------------------- ricochet
 def gen_ricochet():
-    dur = 0.45
-    n = int(SR * dur)
-    out = []
-    phase = 0.0
-    for i in range(n):
-        t = i / SR
-        f = 1600 * math.exp(-t * 9) + 280
-        phase += 2 * math.pi * f / SR
-        ring = math.sin(phase) * env_exp(t, 9)
-        ring2 = math.sin(phase * 2.31) * env_exp(t, 12) * 0.4
-        hiss = noise() * env_exp(t, 30) * 0.35
-        out.append((ring + ring2 + hiss) * 0.8)
-    write_wav("ricochet", out)
+    dur = 1.0
+    out = silence(dur)
+    add_into(out, sine_sweep(2500, 500, 0.7, 6.5, wob=0.25), 0.0, 0.8)
+    add_into(out, noise_burst(0.22, 18.0, lp=0.5, hp=0.2), 0.0, 0.55)
+    add_into(out, metallic_partials([1900, 2600], 0.5, 10.0), 0.0, 0.35)
+    return out
 
 
-# ------------------------------------------------------------------ pen / clank
 def gen_pen():
-    dur = 0.5
-    n = int(SR * dur)
-    out = []
-    lp = 0.0
-    for i in range(n):
-        t = i / SR
-        thud = math.sin(2 * math.pi * (130 - 60 * t) * t) * env_exp(t, 12)
-        lp += 0.2 * (noise() - lp)
-        burst = lp * env_exp(t, 35) * 1.2
-        out.append(thud * 0.9 + burst + noise() * env_exp(t, 60) * 0.3)
-    write_wav("pen", out)
+    dur = 0.9
+    out = silence(dur)
+    add_into(out, noise_burst(0.10, 45.0, lp=0.8), 0.0, 1.0)
+    add_into(out, sine_sweep(180, 70, 0.5, 12.0), 0.0, 0.85)
+    add_into(out, metallic_partials([880, 1320, 1750], 0.55, 11.0), 0.0, 0.5)
+    add_into(out, noise_burst(0.4, 9.0, lp=0.18), 0.03, 0.45)
+    return out
 
 
 def gen_clank():
-    dur = 0.35
-    n = int(SR * dur)
-    out = []
-    for i in range(n):
-        t = i / SR
-        a = math.sin(2 * math.pi * 420 * t) * env_exp(t, 16)
-        b = math.sin(2 * math.pi * 640 * t + 0.5) * env_exp(t, 20) * 0.7
-        c = math.sin(2 * math.pi * 1180 * t + 1.1) * env_exp(t, 26) * 0.35
-        atk = noise() * env_exp(t, 90) * 0.8
-        out.append(a + b + c + atk)
-    write_wav("clank", out)
+    dur = 0.5
+    out = silence(dur)
+    add_into(out, noise_burst(0.07, 55.0, lp=0.7), 0.0, 0.9)
+    add_into(out, sine_sweep(150, 90, 0.28, 20.0), 0.0, 0.8)
+    add_into(out, metallic_partials([520, 840], 0.25, 22.0), 0.0, 0.3)
+    return out
 
 
-# ------------------------------------------------------------------- track / dirt
 def gen_track():
-    n = int(SR * 0.6)
-    out = [0.0] * n
-    random.seed(3)
-    for k in range(7):
-        start = int(SR * (0.03 + k * 0.06 * random.uniform(0.7, 1.3)))
-        f = 700 - k * 60
-        for i in range(int(SR * 0.06)):
-            if start + i < n:
-                t = i / SR
-                out[start + i] += math.sin(2 * math.pi * f * t) * env_exp(t, 40) * 0.7
-    write_wav("track", out)
+    dur = 0.8
+    out = silence(dur)
+    for k in range(9):
+        add_into(out, noise_burst(0.05, 35.0, lp=0.35), k * 0.075 + random.uniform(0, 0.03), 0.5)
+        add_into(out, metallic_partials([300 + random.uniform(0, 300)], 0.12, 30.0), k * 0.075, 0.25)
+    return out
 
 
 def gen_dirt():
-    dur = 0.5
-    n = int(SR * dur)
-    out = []
-    lp = 0.0
-    for i in range(n):
-        t = i / SR
-        lp += 0.08 * (noise() - lp)
-        out.append(lp * env_exp(t, 7) * 1.5)
-    write_wav("dirt", out)
+    dur = 0.6
+    out = silence(dur)
+    add_into(out, noise_burst(0.4, 9.0, lp=0.12), 0.0, 1.0)
+    add_into(out, noise_burst(0.1, 30.0, lp=0.4), 0.0, 0.5)
+    return out
 
 
 def gen_fire_loop():
-    dur = 1.6
+    dur = 2.8
+    out = silence(dur)
     n = int(SR * dur)
-    out = []
-    lp = 0.0
-    lp2 = 0.0
-    for i in range(n):
-        lp += 0.02 * (noise() - lp)
-        lp2 += 0.15 * (noise() - lp2)
-        crackle = 0.0
-        if random.random() < 0.004:
-            crackle = noise() * 0.9
-        out.append(lp * 1.6 + lp2 * 0.35 + crackle)
-    write_wav("fire_loop", loop_fade(out))
-
-
-# -------------------------------------------------------------------- music
-def add_pad(out, start, dur, freqs, amp, lfo=0.15):
-    n = len(out)
-    for i in range(int(dur * SR)):
-        idx = start + i
-        if idx >= n:
-            break
-        t = i / SR
-        trem = 1.0 + lfo * math.sin(2 * math.pi * 0.35 * t)
-        s = 0.0
-        for j, f in enumerate(freqs):
-            s += math.sin(2 * math.pi * f * t + j * 1.7) / (j + 1.6)
-        out[idx] += s * amp * trem
-
-
-def gen_music_calm():
-    dur = 24.0
-    n = int(SR * dur)
-    out = [0.0] * n
-    Am = [110.0, 130.81, 164.81, 220.0]
-    F = [87.31, 110.0, 130.81, 174.61]
-    C = [98.0, 130.81, 164.81, 196.0]
-    G = [98.0, 123.47, 146.83, 196.0]
-    chords = [Am, F, C, G]
-    seg = int(6.0 * SR)
-    for c in range(4):
-        add_pad(out, c * seg, 6.3, chords[c], 0.16)
-    lp = 0.0
-    for i in range(n):
-        lp += 0.01 * (noise() - lp)
-        out[i] += lp * 0.25
-    write_wav("music_calm", loop_fade(out, 0.4))
-
-
-def gen_music_tension():
-    dur = 16.0
-    n = int(SR * dur)
-    out = [0.0] * n
+    y = 0.0
     for i in range(n):
         t = i / SR
-        drone = (
-            0.5 * math.sin(2 * math.pi * 55 * t)
-            + 0.3 * math.sin(2 * math.pi * 82.5 * t + 0.6)
-            + 0.15 * math.sin(2 * math.pi * 110.3 * t + 1.2)
+        x = random.uniform(-1, 1)
+        y += 0.06 * (x - y)
+        wob = 0.7 + 0.3 * math.sin(2 * math.pi * 0.7 * t)
+        out[i] = y * 1.6 * wob
+    for k in range(26):
+        add_into(out, noise_burst(0.03, 60.0, lp=0.8), random.uniform(0, dur - 0.1), random.uniform(0.2, 0.6))
+    return loop_fade(out, 0.3)
+
+
+def gen_engine_loop():
+    dur = 2.0
+    out = silence(dur)
+    n = int(SR * dur)
+    ph1 = ph2 = ph3 = 0.0
+    y = 0.0
+    for i in range(n):
+        t = i / SR
+        wob = 1.0 + 0.02 * math.sin(2 * math.pi * 1.3 * t) + 0.012 * math.sin(2 * math.pi * 4.1 * t)
+        ph1 += 2 * math.pi * 52.0 * wob / SR
+        ph2 += 2 * math.pi * 104.5 * wob / SR
+        ph3 += 2 * math.pi * 157.0 * wob / SR
+        v = (
+            0.55 * math.sin(ph1)
+            + 0.30 * math.sin(ph2)
+            + 0.16 * math.sin(ph3)
+            + 0.22 * (0.5 * math.sin(ph1) + 0.5 * max(-0.6, min(0.6, math.sin(ph1 * 0.5))))
         )
-        pulse = 1.0 + 0.4 * math.sin(2 * math.pi * 2.0 * t) ** 2
-        out[i] = drone * pulse * 0.3
-    random.seed(11)
-    for k in range(8):
-        start = int(SR * (k * 2.0 + 0.05))
-        for i in range(int(SR * 0.5)):
-            if start + i < n:
-                t = i / SR
-                out[start + i] += math.sin(2 * math.pi * (58 - 20 * t) * t) * env_exp(t, 8) * 0.55
-    write_wav("music_tension", loop_fade(out, 0.3))
+        x = random.uniform(-1, 1)
+        y += 0.09 * (x - y)
+        out[i] = v * 0.8 + y * 0.55
+    return loop_fade(out, 0.25)
 
 
 def gen_ui_click():
-    n = int(SR * 0.07)
-    out = []
-    for i in range(n):
-        t = i / SR
-        s = math.sin(2 * math.pi * 900 * t) * env_exp(t, 70)
-        s += noise() * env_exp(t, 120) * 0.4
-        out.append(s)
-    write_wav("ui_click", out)
+    dur = 0.09
+    out = silence(dur)
+    add_into(out, sine_sweep(1400, 900, 0.05, 60.0), 0.0, 0.7)
+    add_into(out, noise_burst(0.02, 120.0, lp=0.9), 0.0, 0.5)
+    return out
+
+
+GEN = {
+    "shot": gen_shot,
+    "explosion": gen_explosion,
+    "ammo_det": gen_ammo_det,
+    "ricochet": gen_ricochet,
+    "pen": gen_pen,
+    "clank": gen_clank,
+    "track": gen_track,
+    "dirt": gen_dirt,
+    "fire_loop": gen_fire_loop,
+    "engine_loop": gen_engine_loop,
+    "ui_click": gen_ui_click,
+}
 
 
 if __name__ == "__main__":
-    random.seed(42)
-    gen_engine()
-    gen_shot()
-    gen_explosion()
-    gen_ammo_det()
-    gen_ricochet()
-    gen_pen()
-    gen_clank()
-    gen_track()
-    gen_dirt()
-    gen_fire_loop()
-    gen_music_calm()
-    gen_music_tension()
-    gen_ui_click()
-    print("all audio generated")
+    for name, fn in GEN.items():
+        write_wav(name, fn())

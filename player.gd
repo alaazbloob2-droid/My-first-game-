@@ -5,6 +5,7 @@ extends Tank
 
 const JOY_RADIUS := 130.0
 const AIM_SENS := 0.011
+const AIM_VERT_MULT := 2.4
 
 var joy_touch := -1
 var joy_origin := Vector2.ZERO
@@ -38,8 +39,8 @@ func handle_touch_input(event: InputEvent) -> void:
 			if aim_touches.size() == 2:
 				_update_pinch(d.position)
 			else:
-				var sens: float = AIM_SENS * (0.55 + 0.45 * rig.target_dist / CameraRig.DIST_MAX) * game.settings.aim_sensitivity
-				rig.add_aim((d.position.x - prev.x) * sens, (d.position.y - prev.y) * sens, game.settings.invert_y)
+				var sens: float = AIM_SENS * (0.55 + 0.45 * rig.target_dist / CameraRig.DIST_MAX) * game.settings.aim_sensitivity * rig.fov_zoom_factor()
+				rig.add_aim((d.position.x - prev.x) * sens, (d.position.y - prev.y) * sens * AIM_VERT_MULT, game.settings.invert_y)
 
 func _touch_down(index: int, pos: Vector2) -> void:
 	var vp := get_viewport().get_visible_rect().size
@@ -109,6 +110,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				game.toggle_pause()
 			KEY_T:
 				toggle_shell()
+			KEY_C:
+				toggle_scope()
+			KEY_Z:
+				toggle_scope()
 
 func attempt_fire() -> void:
 	if try_fire().is_empty():
@@ -118,6 +123,11 @@ func attempt_fire() -> void:
 
 func toggle_shell() -> void:
 	cycle_shell()
+
+func toggle_scope() -> void:
+	if rig == null:
+		return
+	rig.set_scoped(not rig.scoped)
 	shell_toggled.emit()
 
 func on_hud_fire() -> void:

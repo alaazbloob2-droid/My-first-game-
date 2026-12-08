@@ -53,7 +53,9 @@ jobs:
         run: ./Godot_v4.4.1-stable_linux.x86_64 --headless --path . --import
 
       - name: Export debug APK
-        run: ./Godot_v4.4.1-stable_linux.x86_64 --headless --path . --export-debug "Android" build/Panzerwagen-v0.1.apk
+        run: |
+          mkdir -p build
+          ./Godot_v4.4.1-stable_linux.x86_64 --headless --path . --export-debug "Android" build/Panzerwagen-v0.1.apk
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4

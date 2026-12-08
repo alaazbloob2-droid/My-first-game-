@@ -15,8 +15,12 @@ func _run() -> void:
 	var models: Array = MODELS.duplicate()
 	if models.is_empty():
 		for id in GameData.TANK_ORDER:
-			var m: String = GameData.TANKS[id].get("model", id)
-			if not models.has(m):
+			var m: String = GameData.TANKS[id].get("model", "")
+			if m.begins_with("res://models/"):
+				m = m.get_file().trim_suffix(".glb")
+			elif m != "" and not m.contains("/"):
+				m = m.trim_suffix(".glb")
+			if m != "" and not models.has(m):
 				models.append(m)
 	if models.is_empty():
 		print("PROBE: empty roster")

@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://br6oswuoaboam"
-path="res://.godot/imported/t70.glb-da5e9e9e71e3040064a46ca8f5bcfb58.scn"
+uid="uid://b4bxc3rw8fnjf"
+path="res://.godot/imported/is2.glb-4e94a94b84b1cb9ccbd6acb49f77f1ed.scn"
 
 [deps]
 
-source_file="res://models/t70.glb"
-dest_files=["res://.godot/imported/t70.glb-da5e9e9e71e3040064a46ca8f5bcfb58.scn"]
+source_file="res://models/is2.glb"
+dest_files=["res://.godot/imported/is2.glb-4e94a94b84b1cb9ccbd6acb49f77f1ed.scn"]
 
 [params]
 
@@ -34,4 +34,4 @@ animation/import_rest_as_RESET=false
 import_script/path=""
 _subresources={}
 gltf/naming_version=1
-gltf/embedded_image_handling=1
+gltf/embedded_image_handling=2

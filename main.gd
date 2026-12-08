@@ -40,8 +40,7 @@ const CREW_NAMES := {
 }
 
 const PEER := {
-	"pz38t": "t70", "t70": "pz38t",
-	"panther": "t34", "t34": "panther",
+	"pz38t": "bt7", "bt7": "pz38t", "is2": "pz38t",
 }
 
 func _ready() -> void:
@@ -61,7 +60,7 @@ func _ready() -> void:
 	target = TargetTank.new()
 	target.name = "TargetTank"
 	add_child(target)
-	target.setup(PEER.get(settings.player_tank, "t34"), false)
+	target.setup(PEER.get(settings.player_tank, "pz38t"), false)
 	target.brain = TargetTank.Brain.IDLE
 
 	rig = CameraRig.new()
@@ -692,7 +691,7 @@ func _on_tank_selected(tank_id: String) -> void:
 	if tank_id == player.tank_id:
 		return
 	player.setup(tank_id, true)
-	target.setup(PEER.get(tank_id, "t34"), false)
+	target.setup(PEER.get(tank_id, "pz38t"), false)
 	target.brain = TargetTank.Brain.IDLE
 	_place_tanks()
 	rig.target = player

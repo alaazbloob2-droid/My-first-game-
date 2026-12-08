@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://bp0ghw2y0pusw"
-path="res://.godot/imported/panther.glb-4a11885e6433d558255ab3750287227f.scn"
+uid="uid://ckow2ugti2mgg"
+path="res://.godot/imported/bt7.glb-792cd866fc667ab90c2ac30703dede6c.scn"
 
 [deps]
 
-source_file="res://models/panther.glb"
-dest_files=["res://.godot/imported/panther.glb-4a11885e6433d558255ab3750287227f.scn"]
+source_file="res://models/bt7.glb"
+dest_files=["res://.godot/imported/bt7.glb-792cd866fc667ab90c2ac30703dede6c.scn"]
 
 [params]
 
@@ -34,4 +34,4 @@ animation/import_rest_as_RESET=false
 import_script/path=""
 _subresources={}
 gltf/naming_version=1
-gltf/embedded_image_handling=1
+gltf/embedded_image_handling=2

@@ -23,7 +23,7 @@ func _run() -> void:
 		print("GARAGE: %s tier=%d locked=%s btn_disabled=%s lock_label='%s'" % [
 			id, data["tier"], locked, menu._battle_btn.disabled, menu._card_lock.text])
 	settings.wins = 3
-	menu._tank_index = GameData.TANK_ORDER.find("panther")
+	menu._tank_index = GameData.TANK_ORDER.find("bt7")
 	menu.refresh_garage()
 	print("GARAGE: after 3 wins panther locked=", menu._battle_btn.disabled)
 	menu._select_current()

@@ -117,17 +117,20 @@ func _build_from_glb() -> bool:
 	_glb_root.transform = Transform3D(mb, Vector3.ZERO)
 	_glb_root.add_child(scene)
 
-	var turret_mi := _find_suffix(_glb_root, "Tank_Turret") as MeshInstance3D
-	var gun_mi := _find_suffix(_glb_root, "Tank_Gun") as MeshInstance3D
-	if turret_mi == null or gun_mi == null:
+	var turret_src := _find_suffix(_glb_root, "Tank_Turret") as Node3D
+	var gun_src := _find_suffix(_glb_root, "Tank_Gun") as Node3D
+	if turret_src == null or gun_src == null:
+		_glb_root.queue_free()
+		_glb_root = null
+		return false
+	var t_meshes := _meshes_under(turret_src, gun_src)
+	var g_meshes := _meshes_under(gun_src, null)
+	if t_meshes.is_empty() or g_meshes.is_empty():
 		_glb_root.queue_free()
 		_glb_root = null
 		return false
 
-	var top := _glb_root
-	var rel_t := _rel(turret_mi, top)
-	var rel_g := _rel(gun_mi, top)
-
+	var rel_t := _rel(turret_src, _glb_root)
 	var pivot_t: Vector3 = mb * rel_t.origin
 	turret_pivot = pivot_t
 	var axis := Node3D.new()
@@ -139,17 +142,26 @@ func _build_from_glb() -> bool:
 	axis.add_child(_turret_node)
 	turret_rest = _turret_node.transform
 
-	var tp := turret_mi.get_parent()
-	tp.remove_child(turret_mi)
-	_turret_node.add_child(turret_mi)
-	turret_mi.transform = Transform3D(mb * rel_t.basis, Vector3.ZERO)
+	for m in t_meshes:
+		var rel_m := _rel(m, _glb_root)
+		m.get_parent().remove_child(m)
+		_turret_node.add_child(m)
+		m.transform = Transform3D(mb * rel_m.basis, mb * rel_m.origin - pivot_t)
 
+	var rel_g := _rel(gun_src, _glb_root)
 	var g_tank: Vector3 = mb * rel_g.origin
 	var p := g_tank - pivot_t
-	var bd := (mb * (rel_g.basis * Vector3(-1.0, 0.0, 0.0))).normalized()
+	var bd := _barrel_dir(g_meshes, mb, g_tank)
+	if bd == Vector3.ZERO:
+		bd = (mb * (rel_g.basis * Vector3(-1.0, 0.0, 0.0)))
+		bd.y = 0.0
+		bd = bd.normalized()
 	var rb := Basis.IDENTITY
 	if absf(bd.dot(Vector3.UP)) < 0.99:
-		rb = Basis.looking_at(-bd, Vector3.UP)
+		var zz := bd.normalized()
+		var xx := Vector3.UP.cross(zz).normalized()
+		var yy := zz.cross(xx)
+		rb = Basis(xx, yy, zz)
 	_gun_pivot = Node3D.new()
 	_gun_pivot.name = "GunPivot"
 	_turret_node.add_child(_gun_pivot)
@@ -157,13 +169,15 @@ func _build_from_glb() -> bool:
 	gun_rest = _gun_pivot.transform
 	_gun_base = p
 
-	var gp := gun_mi.get_parent()
-	gp.remove_child(gun_mi)
-	_gun_pivot.add_child(gun_mi)
-	var gun_world := Transform3D(Basis.IDENTITY, pivot_t) * _gun_pivot.transform
-	gun_mi.transform = gun_world.affine_inverse() * Transform3D(mb * rel_g.basis, g_tank)
+	var gp_global := Transform3D(Basis.IDENTITY, pivot_t) * _gun_pivot.transform
+	for m in g_meshes:
+		var rel_m := _rel(m, _glb_root)
+		m.get_parent().remove_child(m)
+		_gun_pivot.add_child(m)
+		var target := Transform3D(mb * rel_m.basis, mb * rel_m.origin)
+		m.transform = gp_global.affine_inverse() * target
 
-	var dist := _muzzle_from_vertices(gun_mi, pivot_t, g_tank)
+	var dist := _muzzle_from_meshes(g_meshes, gp_global, g_tank, rb)
 	_muzzle = Node3D.new()
 	_muzzle.name = "Muzzle"
 	_muzzle.position = Vector3(0, 0, dist)
@@ -173,26 +187,79 @@ func _build_from_glb() -> bool:
 	_setup_glb_anim()
 	return true
 
-## Barrel tip distance along the gun axis, measured from the gun pivot using
-## the actual barrel vertices (max projection on +Z, tight radial filter).
-func _muzzle_from_vertices(gun_mi: MeshInstance3D, g_pivot: Vector3, g_origin: Vector3) -> float:
-	if gun_mi.mesh == null:
-		return 2.2
-	var xf := Transform3D(Basis.IDENTITY, g_pivot) * _gun_pivot.transform * gun_mi.transform
-	var best := -1.0
-	for sidx in gun_mi.mesh.get_surface_count():
-		var arrays := gun_mi.mesh.surface_get_arrays(sidx)
-		if arrays == null or arrays[Mesh.ARRAY_VERTEX] == null:
+## Collects MeshInstance3D descendants of a pivot container, optionally
+## skipping a whole subtree (the gun lives inside the turret container).
+func _meshes_under(node: Node3D, exclude: Node3D) -> Array:
+	var out: Array = []
+	if node is MeshInstance3D:
+		out.append(node)
+	for c in node.get_children():
+		if exclude != null and c == exclude:
 			continue
-		var vs: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-		for v in vs:
-			var w := xf * v
-			var d := w - g_origin
-			if d.z < 0.4:
+		out.append_array(_meshes_under(c, null))
+	return out
+
+## Barrel direction in tank space: the gun mesh vertex band farthest from the
+## gun pivot (muzzle tip and brake) averages onto the bore axis, projected
+## horizontal. Robust against pivot containers whose local axes are rotated in
+## the baked asset and against asymmetric muzzle geometry.
+func _barrel_dir(meshes: Array, mb: Basis, g_origin: Vector3) -> Vector3:
+	var best := 0.0
+	for mi in meshes:
+		if mi.mesh == null:
+			continue
+		var rel_m := _rel(mi, _glb_root)
+		var xf := Transform3D(mb * rel_m.basis, mb * rel_m.origin)
+		for sidx in mi.mesh.get_surface_count():
+			var arrays: Array = mi.mesh.surface_get_arrays(sidx)
+			if arrays == null or arrays[Mesh.ARRAY_VERTEX] == null:
 				continue
-			if Vector2(d.x, d.y).length() > 0.42:
+			var vs: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			for v in vs:
+				var d: Vector3 = xf * v - g_origin
+				best = maxf(best, Vector3(d.x, 0.0, d.z).length())
+	if best <= 0.01:
+		return Vector3.ZERO
+	var sum := Vector3.ZERO
+	for mi in meshes:
+		if mi.mesh == null:
+			continue
+		var rel_m := _rel(mi, _glb_root)
+		var xf := Transform3D(mb * rel_m.basis, mb * rel_m.origin)
+		for sidx in mi.mesh.get_surface_count():
+			var arrays: Array = mi.mesh.surface_get_arrays(sidx)
+			if arrays == null or arrays[Mesh.ARRAY_VERTEX] == null:
 				continue
-			best = maxf(best, d.z)
+			var vs: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			for v in vs:
+				var d: Vector3 = xf * v - g_origin
+				var h := Vector3(d.x, 0.0, d.z)
+				if h.length() >= best * 0.8:
+					sum += h
+	return sum.normalized() if sum.length() > 0.01 else Vector3.ZERO
+
+## Barrel tip distance along the gun axis, measured from the gun pivot using
+## the actual barrel vertices of every gun mesh (max projection on +Z, tight
+## radial filter).
+func _muzzle_from_meshes(meshes: Array, gp_global: Transform3D, g_origin: Vector3, rb: Basis) -> float:
+	var best := -1.0
+	var rb_inv := rb.inverse()
+	for mi in meshes:
+		if mi.mesh == null:
+			continue
+		for sidx in mi.mesh.get_surface_count():
+			var arrays: Array = mi.mesh.surface_get_arrays(sidx)
+			if arrays == null or arrays[Mesh.ARRAY_VERTEX] == null:
+				continue
+			var vs: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			for v in vs:
+				var w: Vector3 = gp_global * (mi.transform * v)
+				var d: Vector3 = rb_inv * (w - g_origin)
+				if d.z < 0.4:
+					continue
+				if Vector2(d.x, d.y).length() > 0.45:
+					continue
+				best = maxf(best, d.z)
 	return best if best > 0.0 else 2.2
 
 ## Per-instance material overrides: tame the glb metallic/roughness so tanks

@@ -398,8 +398,8 @@ func respawn_player(tank_id: String) -> bool:
 
 # --------------------------------------------------------------------- LOD ---
 
-const LOD_NEAR := 260.0
-const LOD_MID := 520.0
+const LOD_NEAR := 150.0
+const LOD_MID := 400.0
 
 func _update_lod() -> void:
 	if player == null or not is_instance_valid(player):

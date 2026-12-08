@@ -53,6 +53,8 @@ var broken_count := 0
 var weather := "clear"
 var time_of_day := "day"
 var seed_value := 0
+var _h_grid := PackedFloat32Array()
+var _h_n := 0
 
 var _ob_grid: Dictionary = {}
 var _tree_grid: Dictionary = {}
@@ -135,7 +137,21 @@ static func terrain_height(x: float, z: float, rd: float = -1.0, sm: float = -1.
 	return h
 
 func ground_height(x: float, z: float) -> float:
-	return terrain_height(x, z)
+	if _h_n <= 1 or _h_grid.is_empty():
+		return terrain_height(x, z)
+	var fx := (x + HALF) / (SIZE / float(_h_n - 1))
+	var fz := (z + HALF) / (SIZE / float(_h_n - 1))
+	var xi := clampi(floori(fx), 0, _h_n - 2)
+	var zi := clampi(floori(fz), 0, _h_n - 2)
+	var tx := clampf(fx - float(xi), 0.0, 1.0)
+	var tz := clampf(fz - float(zi), 0.0, 1.0)
+	var row := _h_n
+	var i00 := zi * row + xi
+	var h00 := _h_grid[i00]
+	var h10 := _h_grid[i00 + 1]
+	var h01 := _h_grid[i00 + row]
+	var h11 := _h_grid[i00 + row + 1]
+	return lerpf(lerpf(h00, h10, tx), lerpf(h01, h11, tx), tz)
 
 # ------------------------------------------------------------------ setup ----
 
@@ -189,12 +205,10 @@ func _build_environment() -> void:
 	_shadow_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	add_child(_shadow_light)
 
-	var pool := ["clear", "clear", "overcast", "fog", "rain"]
+	var pool := ["clear", "clear", "clear", "clear", "overcast", "rain"]
 	weather = pool[_rng.randi_range(0, pool.size() - 1)]
-	var tod_pool := ["dawn", "day", "day", "day", "dusk"]
+	var tod_pool := ["day", "day", "day", "day", "dusk"]
 	time_of_day = tod_pool[_rng.randi_range(0, tod_pool.size() - 1)]
-	if weather == "fog":
-		time_of_day = "dawn"
 
 	_ground_mat = StandardMaterial3D.new()
 	_ground_mat.vertex_color_use_as_albedo = true
@@ -328,6 +342,9 @@ func _build_ground() -> void:
 	arrays[Mesh.ARRAY_COLOR] = cols
 	arrays[Mesh.ARRAY_INDEX] = idxs
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+
+	_h_grid = heights
+	_h_n = n + 1
 
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
@@ -693,7 +710,7 @@ func los_blocked(from: Vector3, to: Vector3) -> bool:
 		var p := from + dir * (step * i)
 		var frac := float(i) / float(steps)
 		var eye_line := from.y + delta.y * frac
-		if terrain_height(p.x, p.z) > eye_line + 0.4:
+		if ground_height(p.x, p.z) > eye_line + 0.4:
 			return true
 		if _building_blocks(p, eye_line):
 			return true
@@ -820,8 +837,8 @@ func spawn_point(team: int, index: int, total: int) -> Vector3:
 	var z_edge := HALF - 90.0 if team == 0 else -(HALF - 90.0)
 	var col := index % 8
 	var row := index / 8
-	var x := -340.0 + col * 97.0 + float(row) * 42.0
-	var z := z_edge - float(row) * 60.0 * (1.0 if team == 0 else -1.0)
-	x = clampf(x + float(index % 3) * 11.0 - 11.0, -bounds + 40.0, bounds - 40.0)
+	var x := -1350.0 + col * 386.0 + float(row) * 61.0
+	var z := z_edge - float(row) * 80.0 * (1.0 if team == 0 else -1.0)
+	x = clampf(x + float(index % 3) * 13.0 - 13.0, -bounds + 40.0, bounds - 40.0)
 	return Vector3(x, terrain_height(x, z), z)
 

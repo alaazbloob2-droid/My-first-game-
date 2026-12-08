@@ -59,6 +59,7 @@ var death_cause := ""
 var smoke_emitter: CPUParticles3D
 var fire_emitter: CPUParticles3D
 var _blob: MeshInstance3D
+var _lod_mode := 0
 
 func setup_with_data(id: String, player: bool, data_override: Dictionary = {}) -> void:
 	setup(id, player)
@@ -76,6 +77,7 @@ func base_dispersion() -> float:
 
 ## Visual LOD: 0 = full GLB, 1 = merged proxy, 2 = proxy + no particles.
 func set_visual_lod(mode: int) -> void:
+	_lod_mode = mode
 	if model != null:
 		model.set_lod(mode)
 	var far := mode >= 2
@@ -1057,6 +1059,8 @@ func _update_driving(dt: float, world: Node3D) -> void:
 	ground_h = world.ground_height(new_pos.x, new_pos.z)
 	new_pos.y = ground_h
 	global_position = new_pos
+	if _lod_mode >= 1:
+		return
 	var spin_l := vel_l if modules["track_l"]["hp"] > 0.0 else 0.0
 	var spin_r := vel_r if modules["track_r"]["hp"] > 0.0 else 0.0
 	model.spin_wheels(forward_speed, dt, spin_l, spin_r)
@@ -1075,6 +1079,9 @@ func _update_gun(dt: float) -> void:
 	model.gun_pivot().rotation.x = -gun_pitch * DEG
 
 func _update_visuals(dt: float) -> void:
+	if _lod_mode >= 1:
+		_blob.global_position = Vector3(global_position.x, ground_h + 0.03, global_position.z)
+		return
 	var pitch_target := clampf(-_last_accel * 0.006, -0.05, 0.05)
 	var roll_target := clampf(yaw_rate * forward_speed * 0.012, -0.05, 0.05)
 	_vis_pitch = lerpf(_vis_pitch, pitch_target, 1.0 - exp(-6.0 * dt))

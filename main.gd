@@ -368,6 +368,14 @@ func _matchtest() -> void:
 		pos.y = world.terrain_height(pos.x, pos.z)
 		t.global_position = pos
 	await get_tree().create_timer(6.0).timeout
+	var fps_acc := 0
+	var fps_n := 0
+	for k in 30:
+		var t0 := Time.get_ticks_msec()
+		await get_tree().process_frame
+		fps_acc += Time.get_ticks_msec() - t0
+		fps_n += 1
+	print("MATCHTEST: avg frame ms=", fps_acc / float(fps_n))
 	print("MATCHTEST: spotted blue=", match_dir.spotted["blue"].size(), " red=", match_dir.spotted["red"].size())
 	print("MATCHTEST: shells=", shells.size())
 	await get_tree().create_timer(24.0).timeout
@@ -444,7 +452,7 @@ func start_battle() -> void:
 	if _test_mode():
 		size = 1
 	if OS.get_environment("PW_MATCHTEST") != "":
-		size = 4
+		size = maxi(int(OS.get_environment("PW_MATCHSIZE")) if OS.get_environment("PW_MATCHSIZE") != "" else 4, 1)
 	match_dir.begin(progress.selected, size)
 	_wire_player()
 	player.can_fire = true

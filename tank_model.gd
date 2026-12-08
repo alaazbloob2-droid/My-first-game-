@@ -12,6 +12,14 @@ static var _unit_box: BoxMesh
 static var _unit_cyl: CylinderMesh
 static var _unit_sph: SphereMesh
 
+## Rescued albedo data for GLBs authored with the legacy
+## KHR_materials_pbrSpecularGlossiness extension, which Godot 4 imports as
+## flat untextured white. Keyed by model path -> material name -> entry.
+static var _gloss_cache: Dictionary = {}
+## Merged LOD proxy meshes shared per model: identical geometry for every
+## instance of the same tank, so only the first build pays SurfaceTool cost.
+static var _proxy_cache: Dictionary = {}
+
 var hull_mat: StandardMaterial3D
 var hull_dark_mat: StandardMaterial3D
 var turret_mat: StandardMaterial3D
@@ -105,9 +113,13 @@ func build(tank_data: Dictionary) -> void:
 ## Builds the tank from an imported GLB asset. Rewires the model's turret and
 ## gun nodes under clean tank-space pivots so aiming, camera sight, armor
 ## boxes and muzzle position all work unchanged, without touching skinning.
+func _model_path() -> String:
+	var key: String = data.get("model", "")
+	return key if key.begins_with("res://") else "res://models/%s.glb" % key
+
 func _build_from_glb() -> bool:
 	var key: String = data.get("model", "")
-	var path := key if key.begins_with("res://") else "res://models/%s.glb" % key
+	var path := _model_path()
 	if key == "" or not ResourceLoader.exists(path):
 		print("PW_MODEL: GLB missing ", path)
 		return false
@@ -210,6 +222,28 @@ var _lod_mode := 0
 func _build_lod_proxy(t_meshes: Array, g_meshes: Array) -> void:
 	if _glb_root == null:
 		return
+	var path := _model_path()
+	if not _proxy_cache.has(path):
+		_proxy_cache[path] = _build_proxy_meshes(t_meshes, g_meshes)
+	var cache: Dictionary = _proxy_cache[path]
+	var hull_mesh: Mesh = cache["hull"]
+	var turret_mesh: Mesh = cache["turret"]
+	if hull_mesh != null and hull_mesh.get_surface_count() > 0:
+		_lod_hull = MeshInstance3D.new()
+		_lod_hull.mesh = hull_mesh
+		_lod_hull.material_override = cache["mat"]
+		_lod_hull.visible = false
+		_glb_root.add_child(_lod_hull)
+	if turret_mesh != null and turret_mesh.get_surface_count() > 0:
+		_lod_turret = MeshInstance3D.new()
+		_lod_turret.mesh = turret_mesh
+		_lod_turret.material_override = cache["mat"]
+		_lod_turret.visible = false
+		_turret_node.add_child(_lod_turret)
+
+## Merged hull + turret meshes in tank space, tinted with the average albedo
+## of the surfaces actually merged (texture average when rescued).
+func _build_proxy_meshes(t_meshes: Array, g_meshes: Array) -> Dictionary:
 	var turret_set := {}
 	for m in t_meshes:
 		turret_set[m] = true
@@ -219,30 +253,37 @@ func _build_lod_proxy(t_meshes: Array, g_meshes: Array) -> void:
 	hull_st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var turret_st := SurfaceTool.new()
 	turret_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var tint := Color(0.26, 0.28, 0.21)
+	var tint_acc := Color(0, 0, 0)
+	var tint_n := 0
+	var gmap: Dictionary = _gloss_map(_model_path())
 	for mi in _all_meshes(_glb_root):
 		if mi.mesh == null:
 			continue
+		for s in mi.mesh.get_surface_count():
+			var sm: Material = mi.get_active_material(s)
+			var c := Color(0.26, 0.28, 0.21)
+			if sm is StandardMaterial3D:
+				var sms := sm as StandardMaterial3D
+				var entry: Dictionary = gmap.get(String(sms.resource_name), {})
+				if entry.has("avg"):
+					c = entry["avg"]
+				elif sms.albedo_texture != null or sms.albedo_color.r < 0.9:
+					c = sms.albedo_color
+			tint_acc += c
+			tint_n += 1
 		if turret_set.has(mi):
 			_append_lod_mesh(turret_st, mi, _turret_node)
 		else:
 			_append_lod_mesh(hull_st, mi, _glb_root)
+	if tint_n > 0:
+		tint = (tint_acc / float(tint_n)).darkened(0.18)
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.26, 0.28, 0.21)
+	mat.albedo_color = tint
 	mat.roughness = 0.92
 	var hull_mesh := hull_st.commit()
-	if hull_mesh != null and hull_mesh.get_surface_count() > 0:
-		_lod_hull = MeshInstance3D.new()
-		_lod_hull.mesh = hull_mesh
-		_lod_hull.material_override = mat
-		_lod_hull.visible = false
-		_glb_root.add_child(_lod_hull)
 	var turret_mesh := turret_st.commit()
-	if turret_mesh != null and turret_mesh.get_surface_count() > 0:
-		_lod_turret = MeshInstance3D.new()
-		_lod_turret.mesh = turret_mesh
-		_lod_turret.material_override = mat
-		_lod_turret.visible = false
-		_turret_node.add_child(_lod_turret)
+	return {"hull": hull_mesh, "turret": turret_mesh, "mat": mat}
 
 func _append_lod_mesh(st: SurfaceTool, mi: MeshInstance3D, root: Node3D) -> void:
 	var t := Transform3D.IDENTITY
@@ -370,9 +411,22 @@ func _muzzle_from_meshes(meshes: Array, gp_global: Transform3D, g_origin: Vector
 
 ## Per-instance material overrides: tame the glb metallic/roughness so tanks
 ## read as painted steel on GL Compatibility, and cache for wreck tinting.
+## Surfaces whose albedo was dropped by the importer (specular-glossiness
+## legacy materials import as flat white with no texture) get their diffuse
+## texture and color re-wired from the model's own embedded glTF data. If the
+## embedded image bytes are invalid (upload-processed files), the surface
+## falls back to a role tint from the tank's nation palette, keyed by mesh
+## node name, so no tank renders as flat white plastic.
 func _setup_glb_materials() -> void:
 	_mesh_mats.clear()
 	_mat_colors.clear()
+	var gmap: Dictionary = _gloss_map(_model_path())
+	var palette: Dictionary = data.get("colors", {})
+	var hull_c: Color = palette.get("hull", Color(0.3, 0.32, 0.26))
+	var turret_c: Color = palette.get("turret", hull_c)
+	var track_c: Color = palette.get("track", Color(0.15, 0.15, 0.16))
+	var wheel_c: Color = palette.get("wheel", Color(0.2, 0.2, 0.21))
+	var dark_c: Color = palette.get("hull_dark", Color(0.13, 0.14, 0.15))
 	for mi: MeshInstance3D in _all_meshes(_glb_root):
 		if mi.mesh == null:
 			continue
@@ -393,11 +447,152 @@ func _setup_glb_materials() -> void:
 			dup.metallic = 0.15
 			dup.roughness = 0.85
 			dup.metallic_specular = 0.5
+			if dup.albedo_texture == null and gmap.has(String(std.resource_name)):
+				var e: Dictionary = gmap[String(std.resource_name)]
+				var tex: Texture2D = e["tex"]
+				var col: Color = e["col"]
+				if tex != null:
+					dup.albedo_texture = tex
+					dup.albedo_color = col
+			if dup.albedo_texture == null:
+				var c := dup.albedo_color
+				var low := String(mi.name).to_lower()
+				if c.a < 0.98:
+					dup.albedo_color = Color(0.05, 0.06, 0.06, c.a)
+					dup.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+					dup.cull_mode = BaseMaterial3D.CULL_DISABLED
+				elif c.r > 0.85 and c.g > 0.85 and c.b > 0.85:
+					var role_c := hull_c
+					if low.contains("track") or low.contains("pedrail") or low.contains("caterpillar") or low.contains("chain"):
+						role_c = track_c
+					elif low.contains("wheel") or low.contains("roller"):
+						role_c = wheel_c
+					elif low.contains("gun") or low.contains("barrel") or low.contains("mg_") or low.contains("machine"):
+						role_c = dark_c
+					elif low.contains("turret"):
+						role_c = turret_c
+					var jitter := 0.94 + 0.12 * float(absi(hash(String(std.resource_name))) % 100) / 99.0
+					dup.albedo_color = Color(minf(1.0, role_c.r * jitter), minf(1.0, role_c.g * jitter), minf(1.0, role_c.b * jitter))
 			mi.set_surface_override_material(i, dup)
 			dups.append(dup)
 			cols.append(dup.albedo_color)
 		_mesh_mats.append([mi, dups])
 		_mat_colors.append(cols)
+
+# -------------------------------------------------- legacy glTF material fix --
+
+## Reads the .glb file itself (never modifies it) and extracts the diffuse
+## texture + factor of every KHR_materials_pbrSpecularGlossiness material,
+## the pre-PBR extension Godot 4 cannot import. Decoded textures are cached
+## per model so 64 tanks in a match decode each model's images only once.
+static func _gloss_map(path: String) -> Dictionary:
+	if _gloss_cache.has(path):
+		return _gloss_cache[path]
+	var out: Dictionary = {}
+	_gloss_cache[path] = out
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return out
+	if f.get_32() != 0x46546C67:
+		return out
+	f.get_32()
+	f.get_32()
+	var clen := f.get_32()
+	if f.get_32() != 0x4E4F534A:
+		return out
+	var parsed: Variant = JSON.parse_string(f.get_buffer(clen).get_string_from_utf8())
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return out
+	var root: Dictionary = parsed
+	var bin := PackedByteArray()
+	while f.get_position() + 8 <= f.get_length():
+		var blen := f.get_32()
+		var btype := f.get_32()
+		if btype == 0x004E4942:
+			bin = f.get_buffer(blen)
+			break
+		f.seek(f.get_position() + blen)
+	f.close()
+	var texs: Array = root.get("textures", [])
+	var imgs: Array = root.get("images", [])
+	var views: Array = root.get("bufferViews", [])
+	var decoded: Dictionary = {}
+	var any := false
+	var decode_ok := true
+	for m in root.get("materials", []):
+		var ext: Dictionary = m.get("extensions", {}).get("KHR_materials_pbrSpecularGlossiness", {})
+		if ext.is_empty():
+			continue
+		any = true
+		var factor: Array = ext.get("diffuseFactor", [1.0, 1.0, 1.0, 1.0])
+		var col := Color(factor[0], factor[1], factor[2], factor[3])
+		var tex: Texture2D = null
+		var avg := col
+		var dtex: Dictionary = ext.get("diffuseTexture", {})
+		if decode_ok and not dtex.is_empty():
+			var ti := int(dtex.get("index", -1))
+			if ti >= 0 and ti < texs.size():
+				var si := int(texs[ti].get("source", -1))
+				if si >= 0 and si < imgs.size():
+					var pair: Dictionary = _gloss_image(imgs[si], views, bin, decoded)
+					tex = pair["tex"]
+					avg = pair["avg"]
+					if tex == null:
+						decode_ok = false
+		var key := String(m.get("name", ""))
+		if key != "":
+			out[key] = {"tex": tex, "col": col, "avg": avg}
+	if any and out.is_empty():
+		print("PW_MODEL: spec-gloss materials present but unnamed in ", path)
+	return out
+
+## Decodes one embedded image to an ImageTexture plus an average color
+## sampled over a coarse grid (cheap tint source for LOD proxies).
+static func _gloss_image(img: Dictionary, views: Array, bin: PackedByteArray, decoded: Dictionary) -> Dictionary:
+	var vi := int(img.get("bufferView", -1))
+	if decoded.has(vi):
+		return decoded[vi]
+	var fail := {"tex": null, "avg": Color(0.26, 0.28, 0.21)}
+	if vi < 0 or vi >= views.size():
+		return fail
+	var v: Dictionary = views[vi]
+	var start := int(v.get("byteOffset", 0))
+	var length := int(v.get("byteLength", 0))
+	if length <= 8 or start + length > bin.size():
+		return fail
+	var bytes := bin.slice(start, start + length)
+	var mime := String(img.get("mimeType", "image/png"))
+	var im := Image.new()
+	var err := Error.OK
+	if mime.contains("png"):
+		err = im.load_png_from_buffer(bytes)
+	elif mime.contains("jpg") or mime.contains("jpeg"):
+		err = im.load_jpg_from_buffer(bytes)
+	else:
+		err = Error.ERR_FILE_UNRECOGNIZED
+	if err != Error.OK or im.is_empty():
+		decoded[vi] = fail
+		return fail
+	while maxi(im.get_width(), im.get_height()) > 1024:
+		im.resize(maxi(1, im.get_width() / 2), maxi(1, im.get_height() / 2), Image.INTERPOLATE_BILINEAR)
+	var avg := Color(0, 0, 0)
+	var samples := 0
+	for gy in 8:
+		for gx in 8:
+			var px := int((float(gx) + 0.5) / 8.0 * float(im.get_width()))
+			var py := int((float(gy) + 0.5) / 8.0 * float(im.get_height()))
+			var c := im.get_pixel(mini(px, im.get_width() - 1), mini(py, im.get_height() - 1))
+			avg += c * c.a
+			samples += 1
+	if samples > 0 and avg.a > 0.001:
+		avg = Color(avg.r / avg.a, avg.g / avg.a, avg.b / avg.a)
+	else:
+		avg = Color(0.26, 0.28, 0.21)
+	im.generate_mipmaps()
+	var tex := ImageTexture.create_from_image(im)
+	var out := {"tex": tex, "avg": avg}
+	decoded[vi] = out
+	return out
 
 func _setup_glb_anim() -> void:
 	_anim = _find_class(_glb_root, "AnimationPlayer") as AnimationPlayer

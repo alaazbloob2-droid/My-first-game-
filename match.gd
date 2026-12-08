@@ -14,6 +14,9 @@ signal match_ended(result: Dictionary)
 const SPOT_INTERVAL := 0.25
 const RESPAWN_DELAY := 9.0
 const AI_BASE_TICKETS := 40
+## AI tanks are instantiated in small per-frame bursts: 64 synchronous GLB
+## instantiations froze phones for seconds on match entry.
+const SPAWN_BURST := 6
 
 var world: Battlefield
 var main: Node
@@ -39,6 +42,7 @@ var _player_perf := {"kills": 0, "assists": 0, "damage": 0.0, "spots": 0, "death
 var _player_spotted_ids := {}
 var _rng := RandomNumberGenerator.new()
 var _live_lods := 0
+var _spawn_queue: Array = []
 
 func setup(p_world: Battlefield, p_main: Node, p_progress: PlayerProgress) -> void:
 	world = p_world
@@ -72,9 +76,9 @@ func begin(player_tank_id: String, p_team_size := 32) -> void:
 	started_at = Time.get_ticks_msec()
 	spawn_player(player_tank_id)
 	for i in team_size - 1:
-		spawn_ai(0, i + 1)
+		_spawn_queue.append({"team": 0, "index": i + 1})
 	for i in team_size:
-		spawn_ai(1, i)
+		_spawn_queue.append({"team": 1, "index": i})
 	_spot_timer = SPOT_INTERVAL
 
 func clear_all() -> void:
@@ -84,6 +88,7 @@ func clear_all() -> void:
 	tanks.clear()
 	ai_tanks.clear()
 	player = null
+	_spawn_queue.clear()
 	spotted = {"blue": {}, "red": {}}
 
 func spawn_player(tank_id: String) -> void:
@@ -103,6 +108,15 @@ func spawn_player(tank_id: String) -> void:
 	t.knocked_out.connect(_on_tank_killed.bind(t))
 	tanks.append(t)
 	player = t
+
+func _process_spawn_queue() -> void:
+	if _spawn_queue.is_empty():
+		return
+	var burst := 0
+	while not _spawn_queue.is_empty() and burst < SPAWN_BURST:
+		var req: Dictionary = _spawn_queue.pop_front()
+		spawn_ai(req["team"], req["index"])
+		burst += 1
 
 func spawn_ai(team: int, index: int) -> void:
 	var id := _pick_ai_tank(team)
@@ -185,6 +199,7 @@ func _ai_upgrades(data: Dictionary, id: String) -> Dictionary:
 func update(dt: float) -> void:
 	if not match_active:
 		return
+	_process_spawn_queue()
 	match_time -= dt
 	_spot_timer -= dt
 	if _spot_timer <= 0.0:

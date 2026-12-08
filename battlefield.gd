@@ -15,7 +15,7 @@ extends Node3D
 
 const SIZE := 4000.0
 const HALF := SIZE * 0.5
-const TERRAIN_RES := 220
+const TERRAIN_RES := 168
 const TREE_COUNT := 780
 const ROCK_COUNT := 130
 const GRID_CELL := 30.0
@@ -109,8 +109,9 @@ static func _settle_flatten(x: float, z: float) -> float:
 
 ## Pure, deterministic height field. Both the terrain mesh and the runtime
 ## ground_height() query use exactly this, so wheels always match visuals.
-static func terrain_height(x: float, z: float) -> float:
-	var plains := (_vnoise(x, z, 1.0 / 260.0, 11) - 0.5) * 4.0 \
+static func terrain_height(x: float, z: float, rd: float = -1.0, sm: float = -1.0) -> float:
+	var base := _vnoise(x, z, 1.0 / 260.0, 11)
+	var plains := (base - 0.5) * 4.0 \
 		+ (_vnoise(x, z, 1.0 / 90.0, 23) - 0.5) * 1.6
 	var hill_mask := _vnoise(x, z, 1.0 / 950.0, 37)
 	hill_mask = clampf((hill_mask - 0.52) / 0.30, 0.0, 1.0)
@@ -118,14 +119,16 @@ static func terrain_height(x: float, z: float) -> float:
 		+ (_vnoise(x, z, 1.0 / 70.0, 67) - 0.5) * 5.0 * hill_mask
 	var h := plains + maxf(hills, -3.0 * hill_mask)
 
-	var rd := _road_dist(x, z)
+	if rd < 0.0:
+		rd = _road_dist(x, z)
 	if rd < 26.0:
-		var low_freq := (_vnoise(x, z, 1.0 / 260.0, 11) - 0.5) * 4.0
+		var low_freq := (base - 0.5) * 4.0
 		var road_blend := clampf(1.0 - rd / 26.0, 0.0, 1.0)
 		road_blend = road_blend * road_blend * (3.0 - 2.0 * road_blend)
 		h = lerpf(h, low_freq, road_blend * 0.85)
 
-	var sm := _settle_flatten(x, z)
+	if sm < 0.0:
+		sm = _settle_flatten(x, z)
 	if sm > 0.0:
 		var local := (_vnoise(x, z, 1.0 / 130.0, 11) - 0.5) * 2.2
 		h = lerpf(h, local, sm)
@@ -266,32 +269,65 @@ func set_post_fx(on: bool) -> void:
 # ------------------------------------------------------------------ ground ---
 
 func _build_ground() -> void:
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(SIZE, SIZE)
-	plane.subdivide_width = TERRAIN_RES
-	plane.subdivide_depth = TERRAIN_RES
+	var n := TERRAIN_RES
+	var step := SIZE / float(n)
+	var count := (n + 1) * (n + 1)
+	var heights := PackedFloat32Array()
+	heights.resize(count)
+	var roads := PackedFloat32Array()
+	roads.resize(count)
+	var settles := PackedFloat32Array()
+	settles.resize(count)
+	for zi in n + 1:
+		var z := -HALF + step * zi
+		for xi in n + 1:
+			var x := -HALF + step * xi
+			var idx := zi * (n + 1) + xi
+			heights[idx] = terrain_height(x, z, -1.0, -1.0)
+			roads[idx] = _road_dist(x, z)
+			settles[idx] = _settle_flatten(x, z)
 
-	var st := SurfaceTool.new()
-	st.create_from(plane, 0)
-	var arr_mesh := st.commit()
-	var mdt := MeshDataTool.new()
-	mdt.create_from_surface(arr_mesh, 0)
+	var verts := PackedVector3Array()
+	verts.resize(count)
+	var norms := PackedVector3Array()
+	norms.resize(count)
+	var cols := PackedColorArray()
+	cols.resize(count)
+	for zi in n + 1:
+		for xi in n + 1:
+			var idx := zi * (n + 1) + xi
+			var h := heights[idx]
+			var x := -HALF + step * xi
+			var z := -HALF + step * zi
+			verts[idx] = Vector3(x, h, z)
+			var hl := heights[idx - 1] if xi > 0 else h + (h - heights[idx + 1])
+			var hr := heights[idx + 1] if xi < n else h + (h - heights[idx - 1])
+			var hu := heights[idx - (n + 1)] if zi > 0 else h + (h - heights[idx + (n + 1)])
+			var hd := heights[idx + (n + 1)] if zi < n else h + (h - heights[idx - (n + 1)])
+			norms[idx] = Vector3(hl - hr, 2.0 * step, hu - hd).normalized()
+			cols[idx] = _ground_color(x, z, h, (hl - hr) / (2.0 * step), (hu - hd) / (2.0 * step), roads[idx], settles[idx])
 
-	for i in mdt.get_vertex_count():
-		var v := mdt.get_vertex(i)
-		var h := terrain_height(v.x, v.z)
-		v.y = h
-		mdt.set_vertex(i, v)
-		var nx := terrain_height(v.x - 2.0, v.z) - terrain_height(v.x + 2.0, v.z)
-		var nz := terrain_height(v.x, v.z - 2.0) - terrain_height(v.x, v.z + 2.0)
-		mdt.set_vertex_normal(i, Vector3(nx, 4.0, nz).normalized())
-		mdt.set_vertex_color(i, _ground_color(v.x, v.z, h, nx / 4.0, nz / 4.0))
+	var idxs := PackedInt32Array()
+	idxs.resize(n * n * 6)
+	var ii := 0
+	for zi in n:
+		for xi in n:
+			var a := zi * (n + 1) + xi
+			var b := a + 1
+			var c := a + (n + 1)
+			var d := c + 1
+			idxs[ii] = a; idxs[ii + 1] = c; idxs[ii + 2] = b
+			idxs[ii + 3] = b; idxs[ii + 4] = c; idxs[ii + 5] = d
+			ii += 6
 
-	mdt.commit_to_surface(arr_mesh)
-	st.clear()
-	st.create_from(arr_mesh, 0)
-	st.generate_tangents()
-	var mesh := st.commit()
+	var mesh := ArrayMesh.new()
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_COLOR] = cols
+	arrays[Mesh.ARRAY_INDEX] = idxs
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
@@ -299,7 +335,7 @@ func _build_ground() -> void:
 	mi.name = "Ground"
 	add_child(mi)
 
-func _ground_color(x: float, z: float, h: float, slope_x: float, slope_z: float) -> Color:
+func _ground_color(x: float, z: float, h: float, slope_x: float, slope_z: float, rd: float = -1.0, sm: float = -1.0) -> Color:
 	var n := _vnoise(x, z, 1.0 / 45.0, 91)
 	var n2 := _vnoise(x, z, 1.0 / 9.0, 113)
 	var grass := Color(0.30, 0.42, 0.19).lerp(Color(0.38, 0.48, 0.22), n)
@@ -309,10 +345,12 @@ func _ground_color(x: float, z: float, h: float, slope_x: float, slope_z: float)
 	var slope := Vector2(slope_x, slope_z).length()
 	var rock := Color(0.42, 0.4, 0.37)
 	grass = grass.lerp(rock, clampf((slope - 0.45) * 2.2, 0.0, 1.0))
-	var rd := _road_dist(x, z)
+	if rd < 0.0:
+		rd = _road_dist(x, z)
 	if rd < 9.0:
 		grass = Color(0.42, 0.36, 0.27).lerp(grass, clampf((rd - 5.0) / 4.0, 0.0, 1.0))
-	var sm := _settle_flatten(x, z)
+	if sm < 0.0:
+		sm = _settle_flatten(x, z)
 	if sm > 0.35:
 		grass = grass.lerp(Color(0.45, 0.41, 0.33), clampf((sm - 0.35) / 0.65, 0.0, 0.8))
 	return grass

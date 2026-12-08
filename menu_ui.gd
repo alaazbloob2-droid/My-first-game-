@@ -5,8 +5,20 @@ extends CanvasLayer
 
 signal battle_pressed()
 signal exit_to_garage_pressed()
+signal tank_selected(tank_id: String)
 
 var game: Node3D
+var _tank_index := 0
+
+var _card_title: Label
+var _card_sub: Label
+var _card_desc: Label
+var _card_gun: Label
+var _card_armor: Label
+var _card_tier: Label
+var _card_lock: Label
+var _stat_bars := {}
+var _battle_btn: Button
 
 var garage: Control
 var settings_panel: Control
@@ -100,17 +112,16 @@ func _build_garage(root: Control) -> void:
 
 	var card := _panel(root, Rect2(Vector2(24, 150), Vector2(360, 300)))
 	card.name = "TankCard"
-	var data: Dictionary = GameData.TANKS["panther"]
-	_label(card, String(data["name"]), Vector2(20, 14), 24, COL_TXT)
-	_label(card, "%s  -  TIER %d  -  %s" % [data["role"], data["tier"], data["nation"]], Vector2(20, 48), 14, COL_GOLD)
-	var desc := _label(card, String(data["desc"]), Vector2(20, 78), 14, COL_DIM)
-	desc.custom_minimum_size = Vector2(320, 60)
-	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var guns: Dictionary = GameData.GUNS[data["gun"]]
-	_label(card, "ARMAMENT: %s" % guns["name"], Vector2(20, 140), 14, COL_TXT)
-	_label(card, "ARMOR: %d / %d mm  -  TOP SPEED: %d km/h" % [data["plates"][1]["thick"], data["turret_plates"][0]["thick"], int(data["max_speed"] * 3.6)], Vector2(20, 164), 13, COL_DIM)
-	var stats: Dictionary = data["stats"]
-	var sy := 200.0
+	_card_tier = _label(card, "", Vector2(20, 14), 15, COL_GOLD)
+	_card_title = _label(card, "", Vector2(20, 38), 24, COL_TXT)
+	_card_sub = _label(card, "", Vector2(20, 70), 14, COL_GOLD)
+	_card_desc = _label(card, "", Vector2(20, 94), 14, COL_DIM)
+	_card_desc.custom_minimum_size = Vector2(320, 62)
+	_card_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_card_gun = _label(card, "", Vector2(20, 160), 14, COL_TXT)
+	_card_armor = _label(card, "", Vector2(20, 184), 13, COL_DIM)
+	var stats: Dictionary = {"firepower": 0.0, "armor": 0.0, "mobility": 0.0}
+	var sy := 214.0
 	for key in ["firepower", "armor", "mobility"]:
 		_label(card, String(key).to_upper(), Vector2(20, sy), 13, COL_DIM)
 		var bar_bg := ColorRect.new()
@@ -120,13 +131,21 @@ func _build_garage(root: Control) -> void:
 		card.add_child(bar_bg)
 		var bar := ColorRect.new()
 		bar.position = Vector2(120, sy - 4)
-		bar.size = Vector2(210 * float(stats[key]), 12)
+		bar.size = Vector2(0, 12)
 		bar.color = COL_GOLD if key == "firepower" else (Color(0.5, 0.7, 0.85) if key == "armor" else Color(0.55, 0.85, 0.5))
 		card.add_child(bar)
+		_stat_bars[key] = bar
 		sy += 26.0
+	_card_lock = _label(card, "", Vector2(20, 272), 13, Color(0.95, 0.55, 0.3))
+
+	var prev := _button(root, "<  PREV", Vector2(24, 464), Vector2(170, 50), 16)
+	prev.pressed.connect(func(): _cycle_tank(-1))
+	var next := _button(root, "NEXT  >", Vector2(214, 464), Vector2(170, 50), 16)
+	next.pressed.connect(func(): _cycle_tank(1))
 
 	var battle := _button(root, "  B A T T L E  ", Vector2(0, 0), Vector2(320, 74), 30, true)
 	battle.name = "BattleButton"
+	_battle_btn = battle
 	battle.anchor_left = 1.0
 	battle.anchor_right = 1.0
 	battle.anchor_top = 1.0
@@ -135,6 +154,7 @@ func _build_garage(root: Control) -> void:
 	battle.offset_top = -100.0
 	battle.offset_right = -40.0
 	battle.offset_bottom = -26.0
+	battle.pressed.connect(_select_current)
 	battle.pressed.connect(func(): battle_pressed.emit())
 
 	var settings_btn := _button(root, "SETTINGS", Vector2(-324, 24), Vector2(150, 46), 16)
@@ -150,6 +170,59 @@ func _build_garage(root: Control) -> void:
 	var ver := _label(root, "v0.1 proving ground  -  Godot %s" % String(Engine.get_version_info()["string"]), Vector2(24, -30), 12, Color(0.5, 0.52, 0.48))
 	ver.anchor_top = 1.0
 	ver.anchor_bottom = 1.0
+
+func _cycle_tank(dir: int) -> void:
+	_tank_index = wrapi(_tank_index + dir, 0, GameData.TANK_ORDER.size())
+	refresh_garage()
+
+## Rebuilds the garage card for the currently shown tank and applies the
+## unlock state. Selecting a locked tank only previews it.
+func refresh_garage() -> void:
+	if game == null or GameData.TANK_ORDER.is_empty():
+		return
+	var id: String = GameData.TANK_ORDER[_tank_index]
+	var data: Dictionary = GameData.TANKS[id]
+	var wins: int = game.settings.wins if game.settings != null else 0
+	var needed: int = int(data.get("unlock_wins", 0))
+	var locked := wins < needed
+	var selected: String = game.settings.player_tank
+	var idx: int = GameData.TANK_ORDER.find(selected)
+	if idx >= 0 and id == selected:
+		_tank_index = idx
+	_card_tier.text = "TIER %d" % data["tier"]
+	_card_title.text = String(data["name"])
+	_card_sub.text = "%s  -  %s" % [data["role"], data["nation"]]
+	_card_desc.text = String(data["desc"])
+	var guns: Dictionary = GameData.GUNS[data["gun"]]
+	_card_gun.text = "ARMAMENT: %s" % guns["name"]
+	_card_armor.text = "ARMOR: %d / %d mm  -  TOP SPEED: %d km/h" % [data["plates"][1]["thick"], data["turret_plates"][0]["thick"], int(data["max_speed"] * 3.6)]
+	var stats: Dictionary = data["stats"]
+	for key in _stat_bars:
+		(_stat_bars[key] as ColorRect).size = Vector2(210 * float(stats[key]), 12)
+	if locked:
+		_card_lock.text = "LOCKED  -  WIN %d BATTLES (%d/%d)" % [needed, wins, needed]
+		_card_lock.visible = true
+		_battle_btn.disabled = true
+	elif id == selected:
+		_card_lock.text = "IN THE GARAGE"
+		_card_lock.visible = true
+		_battle_btn.disabled = false
+	else:
+		_card_lock.visible = false
+		_battle_btn.disabled = false
+
+func _select_current() -> void:
+	var id: String = GameData.TANK_ORDER[_tank_index]
+	var data: Dictionary = GameData.TANKS[id]
+	var wins: int = game.settings.wins if game.settings != null else 0
+	if wins < int(data.get("unlock_wins", 0)):
+		return
+	if id == game.settings.player_tank:
+		return
+	game.settings.player_tank = id
+	game.settings.save_settings()
+	tank_selected.emit(id)
+	refresh_garage()
 
 # ---------------------------------------------------------------- settings ---
 
@@ -324,6 +397,8 @@ func show_page(page: String) -> void:
 	settings_panel.visible = page == "settings"
 	controls_panel.visible = page == "controls"
 	pause_panel.visible = page == "pause"
+	if page == "garage":
+		refresh_garage()
 
 func is_menu_visible() -> bool:
 	return garage.visible or settings_panel.visible or controls_panel.visible or pause_panel.visible

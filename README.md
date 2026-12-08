@@ -4,8 +4,33 @@ A War Thunder style tank combat game for **Android phones first** — real armor
 ballistics, internal modules and crew, no health bars. Built from code, no
 editor scenes to configure: open `project.godot` in Godot 4.2+ and press F5.
 
-**Status: v0.1 "proving ground"** — the test range with your tank and one
-idle target, plus the full damage model underneath.
+**Status: v0.1 "proving ground"** — the test range, four real tanks across
+two tiers and the full damage model underneath.
+
+## The garage: tiers and tanks
+
+You start in tier 1. Win **3 battles** to unlock the tier 3 mediums.
+Every fight is mirrored against its historical peer.
+
+| Tier | Tank | Gun | Peer |
+|---|---|---|---|
+| 1 | Panzer 38(t) Ausf. E/F | 3.7 cm KwK 38(t) | T-70B |
+| 1 | T-70B | 45 mm 20-K | Panzer 38(t) |
+| 3 | Panther Ausf. G | 7.5 cm KwK 42 L/70 | T-34-85 |
+| 3 | T-34-85 | 85 mm ZiS-S-53 | Panther Ausf. G |
+
+A 37 mm AP shell (48 mm of pen) barely scratches a T-70's sloped 35 mm glacis
+at range, while a Panther's L/70 (180 mm) goes through anything on the tier 1
+tanks from any angle — tiers matter, just like in War Thunder.
+
+## Real 3D models
+
+Tanks are imported **GLB assets** (Quaternius Animated Tanks Pack, CC0 1.0 —
+see `models/LICENSES.md`), recolored per faction by
+`tools/process_tank_glb.py`. The game rewires each model's turret and gun
+nodes into its own aiming rig at load time, measures the real barrel-tip
+position from the mesh vertices, and drives the skinned track animations from
+the throttle.
 
 ## The damage model (the core)
 
@@ -35,8 +60,8 @@ Every tank is plates + modules + crew. There is no HP bar anywhere.
 ## The v0.1 test range
 
 Flat grid floor with ramps, concrete blocks, breakable fences, target boards
-and a watchtower. Your **Panther Ausf. G** (7.5 cm KwK 42 L/70) against an
-idle **T-34-85**. RESET respawns the target and repairs your tank.
+and a watchtower. Your selected tank against its idle tier peer. RESET
+respawns the target and repairs your tank.
 
 ## Controls (touch)
 
@@ -59,7 +84,8 @@ slightly high at range. No rangefinder, no lead marker: it's all you.
 |---|---|
 | `data.gd` | All content: tanks, plates, modules, crew, guns, shells + ballistics math |
 | `tank.gd` | Damage model, armor resolution, interior spall, driving, gun handling |
-| `tank_model.gd` | Procedural tank meshes (plates, running gear, turret, gun, details) |
+| `tank_model.gd` | GLB tank assets wired to the aiming rig (procedural fallback builder) |
+| `models/*.glb` | Quaternius CC0 tank models, faction-recolored |
 | `player.gd` | Touch joystick + drag aim + keyboard fallback |
 | `ai_tank.gd` | Target brain (idle in v0.1, tactical AI planned) |
 | `main.gd` | Game states, ballistic shell flight, hit resolution wiring, effects |
@@ -72,6 +98,7 @@ slightly high at range. No rangefinder, no lead marker: it's all you.
 | `effects.gd` | Particles, blob shadows, decals |
 | `grid.gdshader` | The grid floor shader |
 | `tools/gen_audio.py` | Regenerates every WAV in `audio/` (all sounds are synthesized) |
+| `tools/process_tank_glb.py` | Recolors the source Quaternius GLBs into `models/` |
 | `audio/*.wav` | 13 generated sounds, 2.2 MB total |
 
 ## Android

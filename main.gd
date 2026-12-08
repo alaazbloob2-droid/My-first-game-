@@ -39,6 +39,11 @@ const CREW_NAMES := {
 	"driver": "DRIVER", "loader": "LOADER",
 }
 
+const PEER := {
+	"pz38t": "t70", "t70": "pz38t",
+	"panther": "t34", "t34": "panther",
+}
+
 func _ready() -> void:
 	rng.randomize()
 	settings.load_settings()
@@ -51,12 +56,12 @@ func _ready() -> void:
 	player = PlayerController.new()
 	player.name = "PlayerTank"
 	add_child(player)
-	player.setup("panther", true)
+	player.setup(settings.player_tank, true)
 
 	target = TargetTank.new()
 	target.name = "TargetTank"
 	add_child(target)
-	target.setup("t34", false)
+	target.setup(PEER.get(settings.player_tank, "t34"), false)
 	target.brain = TargetTank.Brain.IDLE
 
 	rig = CameraRig.new()
@@ -86,6 +91,7 @@ func _ready() -> void:
 	menu.build()
 	menu.battle_pressed.connect(start_battle)
 	menu.exit_to_garage_pressed.connect(exit_to_garage)
+	menu.tank_selected.connect(_on_tank_selected)
 
 	player.shell_spawner = Callable(self, "spawn_shell")
 	target.shell_spawner = Callable(self, "spawn_shell")
@@ -235,7 +241,10 @@ func _autotest() -> void:
 	start_battle()
 	await get_tree().create_timer(1.0).timeout
 	print("PWTEST: battle started, player=", player.global_position, " target=", target.global_position)
-	var aim_shots := [[0.0, 1.85], [0.6, 2.2], [0.0, 1.05]]
+	var td: Dictionary = target.data
+	var tur_y: float = td["turret"]["pivot"].y + 0.1
+	var hull_y: float = td["hull"]["top"] * 0.55
+	var aim_shots := [[0.0, tur_y], [0.6, tur_y], [0.0, hull_y]]
 	for i in 3:
 		_aim_at_target(aim_shots[i][1], aim_shots[i][0])
 		await get_tree().create_timer(1.2).timeout
@@ -249,9 +258,9 @@ func _autotest() -> void:
 		print("PWTEST: target modules=", _module_summary(target))
 		print("PWTEST: target crew=", _crew_summary(target))
 	player.shell_index = 1
-	_aim_at_target(1.4)
+	_aim_at_target(td["hull"]["top"] * 0.5)
 	await get_tree().create_timer(1.2).timeout
-	_aim_at_target(1.4)
+	_aim_at_target(td["hull"]["top"] * 0.5)
 	player.dispersion = 0.0
 	await get_tree().create_timer(1.3).timeout
 	player.dispersion = 0.0
@@ -679,8 +688,21 @@ func _on_shell_toggled() -> void:
 func _on_tank_damaged(_info: Dictionary) -> void:
 	pass
 
+func _on_tank_selected(tank_id: String) -> void:
+	if tank_id == player.tank_id:
+		return
+	player.setup(tank_id, true)
+	target.setup(PEER.get(tank_id, "t34"), false)
+	target.brain = TargetTank.Brain.IDLE
+	_place_tanks()
+	rig.target = player
+	audio.play_ui("ui_click", -6.0)
+
 func _on_target_killed(kill_info: Dictionary) -> void:
 	hud.add_popup("TARGET DESTROYED", Color(0.95, 0.85, 0.4), 3.5)
+	settings.wins += 1
+	settings.save_settings()
+	menu.refresh_garage()
 	if kill_info["cause"] != "ammo":
 		Effects.explosion(self, target.global_position + Vector3(0, 1.2, 0), 1.4)
 		audio.play("explosion", target.global_position, 3.0)

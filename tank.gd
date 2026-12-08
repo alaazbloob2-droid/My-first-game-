@@ -64,6 +64,13 @@ func setup(id: String, player: bool) -> void:
 	rng.randomize()
 	aim_yaw_target = 0.0
 	aim_pitch_target = 4.0
+	modules.clear()
+	crew.clear()
+	burning = 0.0
+	_burn_tick = 0.0
+	death_cause = ""
+	for c in get_children():
+		c.queue_free()
 	for m in data["modules"]:
 		modules[m["id"]] = {
 			"id": m["id"], "name": m["name"], "short": m["short"],
@@ -483,22 +490,18 @@ func _die(info: Dictionary, cause: String) -> void:
 	alive = false
 	death_cause = cause
 	burning = 0.0
-	darken_wreck()
+	model.apply_wreck(true)
 	smoke_emitter.emitting = true
 	if cause == "ammo":
 		fire_emitter.position = Vector3(0, 2.0, 0)
 		fire_emitter.emitting = true
+		var rest_y: float = model.turret_rest.origin.y
 		var tw := create_tween()
-		tw.tween_property(model.turret(), "position:y", 3.6, 0.4).set_ease(Tween.EASE_OUT)
+		tw.tween_property(model.turret(), "position:y", rest_y + 2.0, 0.4).set_ease(Tween.EASE_OUT)
 		tw.parallel().tween_property(model.turret(), "rotation:z", rng.randf_range(-1.2, 1.2), 0.4)
-		tw.tween_property(model.turret(), "position:y", data["turret"]["pivot"].y + 0.2, 0.6).set_ease(Tween.EASE_IN)
+		tw.tween_property(model.turret(), "position:y", rest_y + 0.2, 0.6).set_ease(Tween.EASE_IN)
 		tw.parallel().tween_property(model.turret(), "rotation:z", rng.randf_range(-2.6, 2.6), 0.6)
 	knocked_out.emit({"cause": cause, "info": info})
-
-func darken_wreck() -> void:
-	model.hull_mat.albedo_color = model.hull_mat.albedo_color.darkened(0.62)
-	model.turret_mat.albedo_color = model.turret_mat.albedo_color.darkened(0.62)
-	model.dark_mat.albedo_color = model.dark_mat.albedo_color.darkened(0.5)
 
 func repair_all() -> void:
 	alive = true
@@ -514,11 +517,8 @@ func repair_all() -> void:
 		crew[id]["alive"] = true
 		crew[id]["injured"] = false
 		module_changed.emit(id, "crew_ok")
-	model.turret().position = data["turret"]["pivot"]
-	model.turret().rotation = Vector3.ZERO
-	model.hull_mat.albedo_color = data["colors"]["hull"]
-	model.turret_mat.albedo_color = data["colors"]["turret"]
-	model.dark_mat.albedo_color = data["colors"]["hull_dark"]
+	model.reset_turret()
+	model.apply_wreck(false)
 	reload_left = 0.0
 	vel_l = 0.0
 	vel_r = 0.0

@@ -1,23 +1,20 @@
 class_name TankModel
 extends Node3D
-## Builds a detailed, realistic tank mesh from GameData definitions, entirely
-## in code, batched for mobile: static geometry is merged into one MultiMesh
-## per (parent, material) pair, so a full tank renders in ~20 draw calls.
-## Anatomy modeled on WWII mediums: sloped glacis + nose, sponsons over the
-## tracks, fenders with mudflaps, six two-tone road wheels per side, toothed
-## drive sprocket, idler, return rollers, multi-link tracks, angled turret
-## cheeks with external mantlet, commander cupola, loader hatch, ventilator,
-## smoke dischargers, engine deck with grilles, exhausts, headlights, tools
-## and spare track links.
+## Tank visual model. Primary path: real imported GLB assets (Quaternius CC0
+## tank pack, faction-recolored) with working turret / gun pivots, skinned
+## track animations and per-instance materials. Fallback path: dedicated
+## procedural builders (Panther / T-34) batched into MultiMeshes, used only
+## when a GLB fails to load.
 
 const DEG := PI / 180.0
 
 static var _unit_box: BoxMesh
 static var _unit_cyl: CylinderMesh
+static var _unit_sph: SphereMesh
 
 var hull_mat: StandardMaterial3D
+var hull_dark_mat: StandardMaterial3D
 var turret_mat: StandardMaterial3D
-var dark_mat: StandardMaterial3D
 var track_mat: StandardMaterial3D
 var wheel_mat: StandardMaterial3D
 var rubber_mat: StandardMaterial3D
@@ -26,6 +23,9 @@ var barrel_mat: StandardMaterial3D
 var lens_mat: StandardMaterial3D
 var grille_mat: StandardMaterial3D
 var slit_mat: StandardMaterial3D
+var skirt_mat: StandardMaterial3D
+var camo_g_mat: StandardMaterial3D
+var camo_b_mat: StandardMaterial3D
 
 var _gun_pivot: Node3D
 var _gun_base := Vector3.ZERO
@@ -34,6 +34,16 @@ var _muzzle: Node3D
 var _recoil_tween: Tween
 var data: Dictionary
 var turret_pivot: Vector3
+var style := "panther"
+
+var _glb_root: Node3D
+var turret_rest := Transform3D.IDENTITY
+var gun_rest := Transform3D.IDENTITY
+var _mesh_mats: Array = []
+var _mat_colors: Array = []
+var _anim: AnimationPlayer
+var _anim_fwd := ""
+var _anim_bwd := ""
 
 var _pend: Dictionary = {}
 var _teeth_nodes: Array[Node3D] = []
@@ -48,7 +58,12 @@ static func _unit_meshes() -> void:
 		_unit_cyl.top_radius = 0.5
 		_unit_cyl.bottom_radius = 0.5
 		_unit_cyl.height = 1.0
-		_unit_cyl.radial_segments = 12
+		_unit_cyl.radial_segments = 16
+		_unit_sph = SphereMesh.new()
+		_unit_sph.radius = 0.5
+		_unit_sph.height = 1.0
+		_unit_sph.radial_segments = 16
+		_unit_sph.rings = 8
 
 static func make_mat(color: Color, rough: float = 0.78, metal: float = 0.12) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -60,11 +75,242 @@ static func make_mat(color: Color, rough: float = 0.78, metal: float = 0.12) -> 
 func build(tank_data: Dictionary) -> void:
 	_unit_meshes()
 	data = tank_data
+	style = data.get("style", "panther")
 	turret_pivot = data["turret"]["pivot"]
+	if _build_from_glb():
+		return
+	_make_materials()
+	turret_rest = Transform3D(Basis.IDENTITY, data["turret"]["pivot"])
+	if style == "t34":
+		_t34_hull()
+		_t34_gear()
+		_t34_details()
+		_turret_node = _t34_turret()
+	else:
+		_panther_hull()
+		_panther_gear()
+		_panther_details()
+		_turret_node = _panther_turret()
+	_flush_batches()
+
+# -------------------------------------------------------------- GLB path ---
+
+## Builds the tank from an imported GLB asset. Rewires the model's turret and
+## gun nodes under clean tank-space pivots so aiming, camera sight, armor
+## boxes and muzzle position all work unchanged, without touching skinning.
+func _build_from_glb() -> bool:
+	var key: String = data.get("model", "")
+	var path := "res://models/%s.glb" % key
+	if key == "" or not ResourceLoader.exists(path):
+		return false
+	var ps := load(path) as PackedScene
+	if ps == null:
+		return false
+	var scene := ps.instantiate()
+	if scene == null:
+		return false
+	var s: float = data.get("model_scale", 0.4)
+	var mb := Basis(Vector3.UP, PI * 0.5) * Basis.from_scale(Vector3(s, s, s))
+	_glb_root = Node3D.new()
+	_glb_root.name = "GLBRoot"
+	add_child(_glb_root)
+	_glb_root.transform = Transform3D(mb, Vector3.ZERO)
+	_glb_root.add_child(scene)
+
+	var turret_mi := _find_suffix(_glb_root, "Tank_Turret") as MeshInstance3D
+	var gun_mi := _find_suffix(_glb_root, "Tank_Gun") as MeshInstance3D
+	if turret_mi == null or gun_mi == null:
+		_glb_root.queue_free()
+		_glb_root = null
+		return false
+
+	var top := _glb_root
+	var rel_t := _rel(turret_mi, top)
+	var rel_g := _rel(gun_mi, top)
+
+	var pivot_t: Vector3 = mb * rel_t.origin
+	turret_pivot = pivot_t
+	var axis := Node3D.new()
+	axis.name = "TurretAxis"
+	_glb_root.add_child(axis)
+	axis.transform = Transform3D(mb.inverse(), rel_t.origin)
+	_turret_node = Node3D.new()
+	_turret_node.name = "Turret"
+	axis.add_child(_turret_node)
+	turret_rest = _turret_node.transform
+
+	var tp := turret_mi.get_parent()
+	tp.remove_child(turret_mi)
+	_turret_node.add_child(turret_mi)
+	turret_mi.transform = Transform3D(mb * rel_t.basis, Vector3.ZERO)
+
+	var g_tank: Vector3 = mb * rel_g.origin
+	var p := g_tank - pivot_t
+	var bd := (mb * (rel_g.basis * Vector3(-1.0, 0.0, 0.0))).normalized()
+	var rb := Basis.IDENTITY
+	if absf(bd.dot(Vector3.UP)) < 0.99:
+		rb = Basis.looking_at(-bd, Vector3.UP)
+	_gun_pivot = Node3D.new()
+	_gun_pivot.name = "GunPivot"
+	_turret_node.add_child(_gun_pivot)
+	_gun_pivot.transform = Transform3D(rb, p)
+	gun_rest = _gun_pivot.transform
+	_gun_base = p
+
+	var gp := gun_mi.get_parent()
+	gp.remove_child(gun_mi)
+	_gun_pivot.add_child(gun_mi)
+	var gun_world := Transform3D(Basis.IDENTITY, pivot_t) * _gun_pivot.transform
+	gun_mi.transform = gun_world.affine_inverse() * Transform3D(mb * rel_g.basis, g_tank)
+
+	var dist := _muzzle_from_vertices(gun_mi, pivot_t, g_tank)
+	_muzzle = Node3D.new()
+	_muzzle.name = "Muzzle"
+	_muzzle.position = Vector3(0, 0, dist)
+	_gun_pivot.add_child(_muzzle)
+
+	_setup_glb_materials()
+	_setup_glb_anim()
+	return true
+
+## Barrel tip distance along the gun axis, measured from the gun pivot using
+## the actual barrel vertices (max projection on +Z, tight radial filter).
+func _muzzle_from_vertices(gun_mi: MeshInstance3D, g_pivot: Vector3, g_origin: Vector3) -> float:
+	if gun_mi.mesh == null:
+		return 2.2
+	var xf := Transform3D(Basis.IDENTITY, g_pivot) * _gun_pivot.transform * gun_mi.transform
+	var best := -1.0
+	for sidx in gun_mi.mesh.get_surface_count():
+		var arrays := gun_mi.mesh.surface_get_arrays(sidx)
+		if arrays == null or arrays[Mesh.ARRAY_VERTEX] == null:
+			continue
+		var vs: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		for v in vs:
+			var w := xf * v
+			var d := w - g_origin
+			if d.z < 0.4:
+				continue
+			if Vector2(d.x, d.y).length() > 0.42:
+				continue
+			best = maxf(best, d.z)
+	return best if best > 0.0 else 2.2
+
+## Per-instance material overrides: tame the glb metallic/roughness so tanks
+## read as painted steel on GL Compatibility, and cache for wreck tinting.
+func _setup_glb_materials() -> void:
+	_mesh_mats.clear()
+	_mat_colors.clear()
+	for mi: MeshInstance3D in _all_meshes(_glb_root):
+		if mi.mesh == null:
+			continue
+		var dups: Array[Material] = []
+		var cols: Array[Color] = []
+		for i in mi.mesh.get_surface_count():
+			var base: Material = mi.get_active_material(i)
+			if base == null:
+				dups.append(null)
+				cols.append(Color.WHITE)
+				continue
+			var std := base as StandardMaterial3D
+			if std == null:
+				dups.append(null)
+				cols.append(Color.WHITE)
+				continue
+			var dup := std.duplicate() as StandardMaterial3D
+			dup.metallic = 0.15
+			dup.roughness = 0.85
+			dup.metallic_specular = 0.5
+			mi.set_surface_override_material(i, dup)
+			dups.append(dup)
+			cols.append(dup.albedo_color)
+		_mesh_mats.append([mi, dups])
+		_mat_colors.append(cols)
+
+func _setup_glb_anim() -> void:
+	_anim = _find_class(_glb_root, "AnimationPlayer") as AnimationPlayer
+	if _anim == null:
+		return
+	for anim_name in _anim.get_animation_list():
+		var lower := String(anim_name).to_lower()
+		var res := _anim.get_animation(anim_name)
+		if lower.contains("forward"):
+			_anim_fwd = anim_name
+			res.loop_mode = Animation.LOOP_LINEAR
+		elif lower.contains("back"):
+			_anim_bwd = anim_name
+			res.loop_mode = Animation.LOOP_LINEAR
+
+## Darken every material of the model (wreck) or restore the original colors.
+func apply_wreck(on: bool) -> void:
+	if on and _mesh_mats.is_empty() and hull_mat != null:
+		hull_mat.albedo_color = hull_mat.albedo_color.darkened(0.62)
+		turret_mat.albedo_color = turret_mat.albedo_color.darkened(0.62)
+		hull_dark_mat.albedo_color = hull_dark_mat.albedo_color.darkened(0.5)
+		return
+	if not on and _mesh_mats.is_empty() and hull_mat != null:
+		var c: Dictionary = data["colors"]
+		hull_mat.albedo_color = c["hull"]
+		turret_mat.albedo_color = c["turret"]
+		hull_dark_mat.albedo_color = c["hull_dark"]
+		return
+	for i in _mesh_mats.size():
+		var dups: Array = _mesh_mats[i][1]
+		var cols: Array = _mat_colors[i]
+		for k in dups.size():
+			var m := dups[k] as StandardMaterial3D
+			if m == null:
+				continue
+			if on:
+				m.albedo_color = (cols[k] as Color).darkened(0.62)
+			else:
+				m.albedo_color = cols[k]
+
+func reset_turret() -> void:
+	if _turret_node:
+		_turret_node.transform = turret_rest
+	if _gun_pivot:
+		_gun_pivot.transform = gun_rest
+
+func _find_suffix(n: Node, suffix: String) -> Node:
+	if String(n.name).ends_with(suffix):
+		return n
+	for c in n.get_children():
+		var r := _find_suffix(c, suffix)
+		if r:
+			return r
+	return null
+
+func _find_class(n: Node, klass: String) -> Node:
+	if n.get_class() == klass:
+		return n
+	for c in n.get_children():
+		var r := _find_class(c, klass)
+		if r:
+			return r
+	return null
+
+func _all_meshes(n: Node) -> Array:
+	var out: Array = []
+	if n is MeshInstance3D:
+		out.append(n)
+	for c in n.get_children():
+		out.append_array(_all_meshes(c))
+	return out
+
+## Transform of `node` relative to `stop`, walking up the parent chain.
+func _rel(node: Node3D, stop: Node3D) -> Transform3D:
+	var t := Transform3D.IDENTITY
+	var n: Node3D = node
+	while n != null and n != stop:
+		t = n.transform * t
+		n = n.get_parent() as Node3D
+	return t
+
+func _make_materials() -> void:
 	var c: Dictionary = data["colors"]
 	hull_mat = make_mat(c["hull"])
+	hull_dark_mat = make_mat(c["hull_dark"], 0.85, 0.08)
 	turret_mat = make_mat(c["turret"])
-	dark_mat = make_mat(c["hull_dark"], 0.85, 0.08)
 	track_mat = make_mat(c["track"], 0.95, 0.2)
 	wheel_mat = make_mat(c["wheel"], 0.7, 0.25)
 	rubber_mat = make_mat(Color(0.07, 0.07, 0.07), 0.95, 0.0)
@@ -76,12 +322,13 @@ func build(tank_data: Dictionary) -> void:
 	lens_mat.emission_energy_multiplier = 0.6
 	grille_mat = make_mat(Color(0.06, 0.06, 0.05), 1.0, 0.0)
 	slit_mat = make_mat(Color(0.04, 0.04, 0.04), 1.0, 0.0)
-
-	_build_hull()
-	_build_running_gear()
-	_build_details()
-	_turret_node = _build_turret()
-	_flush_batches()
+	skirt_mat = make_mat(c["hull"].darkened(0.08), 0.82, 0.1)
+	if style == "t34":
+		camo_g_mat = skirt_mat
+		camo_b_mat = skirt_mat
+	else:
+		camo_g_mat = make_mat(Color(0.33, 0.38, 0.26), 0.8, 0.1)
+		camo_b_mat = make_mat(Color(0.42, 0.31, 0.20), 0.8, 0.1)
 
 # ------------------------------------------------------ geometry batching ---
 
@@ -89,7 +336,7 @@ func _add(parent: Node3D, mat: Material, kind: String, t: Transform3D) -> void:
 	if not _pend.has(parent):
 		_pend[parent] = {}
 	if not _pend[parent].has(mat):
-		_pend[parent][mat] = {"box": [], "cyl": []}
+		_pend[parent][mat] = {"box": [], "cyl": [], "sph": []}
 	_pend[parent][mat][kind].append(t)
 
 func _pbox(parent: Node3D, pos: Vector3, size: Vector3, rot_deg: Vector3, mat: Material) -> void:
@@ -107,17 +354,20 @@ func _pcyl(parent: Node3D, pos: Vector3, radius: float, height: float, mat: Mate
 		b = s
 	_add(parent, mat, "cyl", Transform3D(b, pos))
 
+func _psph(parent: Node3D, pos: Vector3, size: Vector3, mat: Material) -> void:
+	_add(parent, mat, "sph", Transform3D(Basis.from_scale(size), pos))
+
 func _flush_batches() -> void:
 	for parent in _pend:
 		var per_mat: Dictionary = _pend[parent]
 		for mat in per_mat:
-			for kind in ["box", "cyl"]:
+			for kind in ["box", "cyl", "sph"]:
 				var list: Array = per_mat[mat][kind]
 				if list.is_empty():
 					continue
 				var mm := MultiMesh.new()
 				mm.transform_format = MultiMesh.TRANSFORM_3D
-				mm.mesh = _unit_box if kind == "box" else _unit_cyl
+				mm.mesh = _unit_box if kind == "box" else (_unit_cyl if kind == "cyl" else _unit_sph)
 				mm.instance_count = list.size()
 				for i in list.size():
 					mm.set_instance_transform(i, list[i])
@@ -143,194 +393,327 @@ func _multi_boxes(parent: Node3D, size: Vector3, mat: Material, points: PackedVe
 	node.material_override = mat
 	parent.add_child(node)
 
-# ------------------------------------------------------------------- hull ---
+## Tapered tube (turret shell): unique CylinderMesh, axis along Z, front at +Z.
+## y_squash flattens the cross-section vertically (turrets are wider than tall).
+func _turret_shell(parent: Node3D, pos: Vector3, r_front: float, r_rear: float, length: float, sides: int, squash: float, mat: Material, spin := 0.0) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = r_front
+	cm.bottom_radius = r_rear
+	cm.height = length
+	cm.radial_segments = sides
+	mi.mesh = cm
+	mi.material_override = mat
+	mi.rotation = Vector3(PI * 0.5, 0, 0)
+	mi.position = pos
+	mi.scale = Vector3(1.0, 1.0, squash)
+	if spin != 0.0:
+		mi.rotate_object_local(Vector3(0, 1, 0), spin)
+	parent.add_child(mi)
+	return mi
 
-func _build_hull() -> void:
+# -------------------------------------------------------------- Panther ----
+
+func _panther_hull() -> void:
 	var hull: Dictionary = data["hull"]
-	var W: float = hull["width"]
-	var L: float = hull["length"]
-	var B: float = hull["bottom"]
-	var T: float = hull["top"]
-
-	_pbox(self, Vector3(0, (T + B) * 0.5, 0), Vector3(W - 0.32, T - B, L - 0.28), Vector3.ZERO, hull_mat)
-	for p in data["plates"]:
-		_pbox(self, p["pos"], p["size"], p.get("rot", Vector3.ZERO), hull_mat)
-
-	_pbox(self, Vector3(0, B + 0.10, L * 0.5 - 0.22), Vector3(W - 0.7, 0.22, 0.44), Vector3.ZERO, dark_mat)
-	_pbox(self, Vector3(0, B + 0.02, L * 0.5 - 0.55), Vector3(W - 0.5, 0.14, 0.3), Vector3.ZERO, dark_mat)
-
 	var tw: float = data["track_width"]
+	# Center tub + sponsons over the tracks.
+	_pbox(self, Vector3(0, 1.00, 0), Vector3(1.95, 1.45, 6.4), Vector3.ZERO, hull_dark_mat)
 	for sgn in [-1.0, 1.0]:
-		var fx: float = sgn * tw * 0.5
-		_pbox(self, Vector3(fx, T + 0.03, 0.0), Vector3(0.62, 0.05, L - 0.5), Vector3.ZERO, dark_mat)
-		_pbox(self, Vector3(fx, T - 0.22, L * 0.5 - 0.18), Vector3(0.6, 0.46, 0.05), Vector3(24, 0, 0), dark_mat)
-		_pbox(self, Vector3(fx, T - 0.22, -L * 0.5 + 0.18), Vector3(0.6, 0.46, 0.05), Vector3(-24, 0, 0), dark_mat)
-		_pbox(self, Vector3(sgn * (W * 0.5 + 0.01), 1.42, 0.1), Vector3(0.03, 0.05, L - 1.3), Vector3.ZERO, dark_mat)
+		_pbox(self, Vector3(sgn * 1.30, 1.44, 0), Vector3(0.90, 0.56, 6.4), Vector3.ZERO, hull_mat)
+	# Full-width deck.
+	_pbox(self, Vector3(0, 1.74, -0.15), Vector3(3.28, 0.08, 6.3), Vector3.ZERO, hull_mat)
+	# Long 55-degree glacis down to the small nose plate, then lower front.
+	_pbox(self, Vector3(0, 1.28, 2.90), Vector3(3.28, 1.42, 0.12), Vector3(55, 0, 0), hull_mat)
+	_pbox(self, Vector3(0, 0.62, 3.28), Vector3(3.28, 0.52, 0.12), Vector3(10, 0, 0), hull_mat)
+	_pbox(self, Vector3(0, 0.38, 3.36), Vector3(3.28, 0.34, 0.10), Vector3.ZERO, hull_dark_mat)
+	# Rear plate with slight slope.
+	_pbox(self, Vector3(0, 1.10, -3.30), Vector3(3.28, 1.24, 0.12), Vector3(25, 0, 0), hull_mat)
+	# Glacis machine-gun ball cover + driver periscope wedge.
+	_psph(self, Vector3(-0.55, 1.05, 3.30), Vector3(0.22, 0.18, 0.16), hull_dark_mat)
+	_pbox(self, Vector3(0.55, 1.62, 2.42), Vector3(0.5, 0.06, 0.4), Vector3(55, 0, 0), hull_dark_mat)
 
-	_pbox(self, Vector3(0, T + 0.06, -L * 0.5 + 1.45), Vector3(W - 0.75, 0.09, 1.95), Vector3.ZERO, hull_mat)
-
-# ----------------------------------------------------------- running gear ---
-
-func _build_running_gear() -> void:
-	var hull: Dictionary = data["hull"]
+func _panther_gear() -> void:
 	var tw: float = data["track_width"]
-	var L: float = hull["length"]
-	var roadwheels := 6
-	var wheel_r := 0.32
-	var z_start: float = L * 0.5 - 1.05
-	var z_end: float = -L * 0.5 + 1.05
-	var spacing: float = (z_start - z_end) / float(roadwheels - 1)
-	for side in [-1.0, 1.0]:
-		var sgn := signf(side)
-		var tx: float = sgn * tw * 0.5
-		for i in roadwheels:
-			var wz := z_start - i * spacing
-			_pcyl(self, Vector3(tx, wheel_r, wz), wheel_r, 0.22, rubber_mat)
-			_pcyl(self, Vector3(tx, wheel_r, wz), wheel_r * 0.58, 0.24, wheel_mat)
-		var spr_z: float = L * 0.5 - 0.55
-		_pcyl(self, Vector3(tx, 0.40, spr_z), 0.36, 0.20, wheel_mat)
-		_pcyl(self, Vector3(tx, 0.42, -L * 0.5 + 0.75), 0.28, 0.18, rubber_mat)
-		_pcyl(self, Vector3(tx, 0.42, -L * 0.5 + 0.75), 0.15, 0.20, wheel_mat)
-		for rr in 3:
-			var rz := L * 0.5 - 1.3 - rr * (L - 2.6) * 0.5
-			_pcyl(self, Vector3(tx, 0.90, rz), 0.10, 0.12, wheel_mat)
-
+	var L: float = data["hull"]["length"]
+	for sgn: float in [-1.0, 1.0]:
+		var tx := sgn * tw * 0.5
+		# Interleaved Schachtellaufwerk: seven big overlapping wheels.
+		for i in 7:
+			var wz := 2.42 - float(i) * 0.78
+			if i % 2 == 1:
+				wz += 0.14
+			_pcyl(self, Vector3(tx, 0.42, wz), 0.42, 0.23, rubber_mat)
+			_pcyl(self, Vector3(tx, 0.42, wz), 0.30, 0.25, wheel_mat)
+			_pcyl(self, Vector3(tx, 0.42, wz), 0.10, 0.27, hull_dark_mat)
+		# Idler front, drive sprocket rear (rear-engine tank).
+		_pcyl(self, Vector3(tx, 0.46, 2.85), 0.33, 0.20, rubber_mat)
+		_pcyl(self, Vector3(tx, 0.46, 2.85), 0.20, 0.22, wheel_mat)
+		var spr_z := -2.80
+		_pcyl(self, Vector3(tx, 0.52, spr_z), 0.34, 0.20, wheel_mat)
+		var teeth := PackedVector3Array()
+		for k in 11:
+			var a := TAU * float(k) / 11.0
+			teeth.append(Vector3(0, cos(a) * 0.355, sin(a) * 0.355))
 		var teeth_root := Node3D.new()
-		var tpos := Vector3(tx, 0.40, spr_z)
+		var tpos := Vector3(tx, 0.52, spr_z)
 		teeth_root.position = tpos
 		add_child(teeth_root)
-		var teeth := PackedVector3Array()
-		for k in 10:
-			var a := TAU * float(k) / 10.0
-			teeth.append(Vector3(0, cos(a) * 0.375, sin(a) * 0.375))
-		_multi_boxes(teeth_root, Vector3(0.22, 0.05, 0.09), track_mat, teeth)
+		_multi_boxes(teeth_root, Vector3(0.20, 0.05, 0.09), track_mat, teeth)
 		_teeth_nodes.append(teeth_root)
 		_teeth_pos.append(tpos)
 		_teeth_ang.append(0.0)
-
-		_pbox(self, Vector3(tx, 0.33, 0.1), Vector3(0.40, 0.66, L - 0.1), Vector3.ZERO, track_mat)
-		_pbox(self, Vector3(tx, 0.88, 0.0), Vector3(0.40, 0.09, L - 1.35), Vector3.ZERO, track_mat)
-		_pbox(self, Vector3(tx, 0.60, L * 0.5 - 0.52), Vector3(0.40, 0.09, 1.15), Vector3(38, 0, 0), track_mat)
-		_pbox(self, Vector3(tx, 0.62, -L * 0.5 + 0.55), Vector3(0.40, 0.09, 1.1), Vector3(-34, 0, 0), track_mat)
-
+		# Tracks: bottom run, top run, angled front/rear runs.
 		var links := PackedVector3Array()
-		var n_lower := int((L - 1.0) / 0.34)
-		for i in n_lower:
-			links.append(Vector3(tx, 0.335, L * 0.5 - 0.5 - i * 0.34))
-		var n_upper := int((L - 1.4) / 0.34)
-		for i in n_upper:
-			links.append(Vector3(tx, 0.885, L * 0.5 - 0.75 - i * 0.34))
-		_multi_boxes(self, Vector3(0.46, 0.05, 0.17), track_mat, links)
+		var n_low := int(5.6 / 0.36)
+		for i in n_low:
+			links.append(Vector3(tx, 0.24, 2.6 - float(i) * 0.36))
+		var n_top := int(4.9 / 0.36)
+		for i in n_top:
+			links.append(Vector3(tx, 0.90, 2.35 - float(i) * 0.36))
+		_multi_boxes(self, Vector3(0.46, 0.05, 0.18), track_mat, links)
+		_pbox(self, Vector3(tx, 0.62, 2.62), Vector3(0.46, 0.08, 0.62), Vector3(52, 0, 0), track_mat)
+		_pbox(self, Vector3(tx, 0.64, -2.62), Vector3(0.46, 0.08, 0.55), Vector3(-55, 0, 0), track_mat)
+		# Hanging Schuerzen side skirts in five segments.
+		for i in 5:
+			_pbox(self, Vector3(sgn * (tw * 0.5 + 0.30), 1.00, 2.30 - float(i) * 1.18), Vector3(0.02, 0.58, 1.10), Vector3.ZERO, skirt_mat)
+		# Fenders over the tracks + mudflaps.
+		_pbox(self, Vector3(sgn * 1.28, 0.94, 0), Vector3(0.80, 0.04, 6.2), Vector3.ZERO, hull_dark_mat)
+		_pbox(self, Vector3(sgn * 1.28, 0.82, 3.22), Vector3(0.72, 0.34, 0.05), Vector3(28, 0, 0), hull_dark_mat)
+		_pbox(self, Vector3(sgn * 1.28, 0.82, -3.22), Vector3(0.72, 0.34, 0.05), Vector3(-28, 0, 0), hull_dark_mat)
 
-# ---------------------------------------------------------------- details ---
-
-func _build_details() -> void:
-	var hull: Dictionary = data["hull"]
-	var L: float = hull["length"]
-	var T: float = hull["top"]
-	var tw: float = data["track_width"]
-	var front_z: float = L * 0.5
-
-	_pbox(self, Vector3(-0.55, 1.60, front_z - 0.30), Vector3(0.4, 0.16, 0.07), Vector3(26, 0, 0), dark_mat)
-	_pcyl(self, Vector3(0.55, 1.08, front_z - 0.12), 0.09, 0.10, dark_mat, Vector3.FORWARD)
-	_pcyl(self, Vector3(0.55, 1.08, front_z - 0.02), 0.035, 0.34, dark_mat, Vector3.FORWARD)
-
+func _panther_details() -> void:
+	var T := 1.78
+	# Engine deck: two circular radiator fans + central grille.
+	_pcyl(self, Vector3(-0.72, T + 0.02, -1.55), 0.42, 0.03, grille_mat, Vector3.UP)
+	_pcyl(self, Vector3(0.72, T + 0.02, -1.55), 0.42, 0.03, grille_mat, Vector3.UP)
+	_pbox(self, Vector3(0, T + 0.02, -2.55), Vector3(1.6, 0.03, 0.9), Vector3.ZERO, grille_mat)
+	# Twin masked exhausts at the rear plate.
 	for sgn in [-1.0, 1.0]:
-		var fx: float = sgn * (tw * 0.5 - 0.05)
-		_pcyl(self, Vector3(fx, T + 0.10, front_z - 0.16), 0.095, 0.09, dark_mat, Vector3.FORWARD)
-		_pcyl(self, Vector3(fx, T + 0.10, front_z - 0.11), 0.06, 0.02, lens_mat, Vector3.FORWARD)
-		_pbox(self, Vector3(sgn * 0.7, 0.78, front_z - 0.05), Vector3(0.16, 0.12, 0.14), Vector3.ZERO, accent_mat)
-		_pbox(self, Vector3(sgn * 0.7, hull["bottom"] + 0.16, front_z + 0.02), Vector3(0.10, 0.07, 0.2), Vector3.ZERO, accent_mat)
-
+		_pcyl(self, Vector3(sgn * 0.55, 1.30, -3.42), 0.10, 0.55, hull_dark_mat, Vector3.UP)
+		_pbox(self, Vector3(sgn * 0.55, 1.42, -3.44), Vector3(0.34, 0.62, 0.10), Vector3(25, 0, 0), hull_dark_mat)
+		_pcyl(self, Vector3(sgn * 0.55, 1.02, -3.48), 0.11, 0.08, accent_mat, Vector3(0, 1, 0))
+	# Single headlight on the glacis + Notek lamp.
+	_pcyl(self, Vector3(0.62, 1.62, 2.45), 0.10, 0.08, hull_dark_mat, Vector3.FORWARD)
+	_pcyl(self, Vector3(0.62, 1.62, 2.52), 0.06, 0.02, lens_mat, Vector3.FORWARD)
+	_pbox(self, Vector3(-0.70, 1.58, 2.35), Vector3(0.18, 0.10, 0.08), Vector3(55, 0, 0), hull_dark_mat)
+	# Spare track links + jack on the glacis and deck.
 	for i in 3:
-		_pbox(self, Vector3(0.15 + i * 0.2, 1.66, front_z - 0.52), Vector3(0.17, 0.045, 0.5), Vector3(26, 0, 0), track_mat)
-	_pbox(self, Vector3(-0.55, 1.66, front_z - 0.52), Vector3(0.4, 0.05, 0.45), Vector3(26, 0, 0), dark_mat)
+		_pbox(self, Vector3(-0.35 + float(i) * 0.24, 1.60, 2.62), Vector3(0.20, 0.05, 0.5), Vector3(55, 0, 0), track_mat)
+	_pbox(self, Vector3(-0.95, T + 0.10, -0.6), Vector3(0.12, 0.10, 1.1), Vector3.ZERO, accent_mat)
+	_pbox(self, Vector3(0.95, T + 0.08, 0.4), Vector3(0.22, 0.12, 0.35), Vector3.ZERO, accent_mat)
+	# Camo patches (hard-edged 1944 pattern) on hull sides and deck.
+	for p in [
+		[Vector3(-1.76, 1.44, 1.6), Vector3(0.02, 0.50, 1.5), Vector3(0, 0, 8)],
+		[Vector3(1.76, 1.50, -1.2), Vector3(0.02, 0.44, 1.2), Vector3(0, 0, -12)],
+		[Vector3(-1.76, 1.30, -2.2), Vector3(0.02, 0.55, 1.0), Vector3(0, 0, 14)],
+		[Vector3(1.76, 1.30, 2.3), Vector3(0.02, 0.50, 1.1), Vector3(0, 0, -6)],
+		[Vector3(-0.4, T + 0.045, -0.7), Vector3(1.0, 0.02, 0.8), Vector3.ZERO],
+		[Vector3(0.6, T + 0.045, 1.4), Vector3(0.9, 0.02, 0.7), Vector3.ZERO],
+	]:
+		_pbox(self, p[0], p[1], p[2], camo_g_mat)
+	for p in [
+		[Vector3(-1.76, 1.55, -0.4), Vector3(0.02, 0.30, 0.9), Vector3(0, 0, 20)],
+		[Vector3(1.76, 1.60, 1.0), Vector3(0.02, 0.26, 0.8), Vector3(0, 0, -18)],
+		[Vector3(0.3, T + 0.045, -2.2), Vector3(1.2, 0.02, 0.6), Vector3.ZERO],
+	]:
+		_pbox(self, p[0], p[1], p[2], camo_b_mat)
 
-	_pbox(self, Vector3(tw * 0.5 - 0.05, T + 0.10, -L * 0.5 + 2.6), Vector3(0.3, 0.12, 0.5), Vector3.ZERO, dark_mat)
-	_pbox(self, Vector3(-tw * 0.5 + 0.05, T + 0.11, -L * 0.5 + 3.1), Vector3(0.05, 0.05, 0.7), Vector3.ZERO, dark_mat)
-	_pbox(self, Vector3(-tw * 0.5 + 0.05, T + 0.11, -L * 0.5 + 2.55), Vector3(0.07, 0.14, 0.05), Vector3.ZERO, dark_mat)
-
-	var rear_z: float = -L * 0.5
-	for sgn in [-1.0, 1.0]:
-		_pcyl(self, Vector3(sgn * 0.55, T - 0.25, rear_z - 0.06), 0.08, 0.55, dark_mat, Vector3.UP)
-		_pbox(self, Vector3(sgn * 0.55, T - 0.45, rear_z - 0.04), Vector3(0.24, 0.3, 0.06), Vector3.ZERO, dark_mat)
-	_pbox(self, Vector3(0, T - 0.30, rear_z - 0.10), Vector3(1.3, 0.34, 0.22), Vector3.ZERO, dark_mat)
-
-	var deck_z: float = -L * 0.5 + 1.45
-	for sgn in [-1.0, 1.0]:
-		_pbox(self, Vector3(sgn * 0.45, T + 0.115, deck_z), Vector3(0.55, 0.02, 1.3), Vector3.ZERO, grille_mat)
-		_pcyl(self, Vector3(sgn * 0.45, T + 0.12, deck_z + 0.75), 0.2, 0.03, dark_mat, Vector3.UP)
-	_pcyl(self, Vector3(-0.95, T + 0.75, deck_z - 0.3), 0.012, 1.5, dark_mat, Vector3.UP)
-	_pcyl(self, Vector3(1.05, 1.05, rear_z + 0.3), 0.06, 0.3, accent_mat, Vector3.RIGHT)
-
-# ----------------------------------------------------------------- turret ---
-
-func _build_turret() -> Node3D:
+func _panther_turret() -> Node3D:
 	var tur := Node3D.new()
 	tur.name = "Turret"
-	tur.position = data["turret"]["pivot"]
+	tur.position = turret_pivot
 	add_child(tur)
-
-	var tw: Dictionary = data["turret"]
-	var tr: float = tw["radius"]
-	_pcyl(tur, Vector3(0, 0.04, 0), tr * 0.97, 0.12, dark_mat, Vector3.UP)
-	_pbox(tur, Vector3(0, 0.31, 0.0), Vector3(tr * 1.62, 0.64, 1.72), Vector3.ZERO, turret_mat)
-	for p in data["turret_plates"]:
-		_pbox(tur, p["pos"], p["size"], p.get("rot", Vector3.ZERO), turret_mat)
-
+	# Conical turret shell (narrower to the rear), flattened vertically.
+	_turret_shell(tur, Vector3(0, 0.52, -0.02), 1.04, 0.84, 2.25, 16, 0.46, turret_mat)
+	# Turret ring.
+	_pcyl(tur, Vector3(0, 0.03, -0.02), 1.10, 0.10, hull_dark_mat, Vector3.UP)
+	# Saukopf (cast pig-shaped) mantlet.
+	_psph(tur, Vector3(0, 0.34, 1.06), Vector3(0.84, 0.56, 0.66), turret_mat)
+	# Cupola with ring of vision slits and hatch.
+	_pcyl(tur, Vector3(-0.48, 1.00, -0.62), 0.30, 0.24, turret_mat, Vector3.UP)
+	_pcyl(tur, Vector3(-0.48, 1.13, -0.62), 0.33, 0.05, turret_mat, Vector3.UP)
+	_pcyl(tur, Vector3(-0.48, 1.16, -0.62), 0.26, 0.03, dark_slit_mat(), Vector3.UP)
+	for k in 6:
+		var a := TAU * float(k) / 6.0
+		var px := -0.48 + cos(a) * 0.30
+		var pz := -0.62 + sin(a) * 0.30
+		_pbox(tur, Vector3(px, 1.05, pz), Vector3(0.09, 0.06, 0.03), Vector3(0, rad_to_deg(-a) + 90.0, 0), slit_mat)
+	# Loader's round hatch + ventilator dome.
+	_pcyl(tur, Vector3(0.42, 0.98, -0.55), 0.24, 0.04, hull_dark_mat, Vector3.UP)
+	_psph(tur, Vector3(0.38, 0.98, 0.35), Vector3(0.26, 0.15, 0.26), hull_dark_mat)
+	# Rear stowage bin + pistol ports.
+	_pbox(tur, Vector3(0, 0.42, -1.32), Vector3(1.10, 0.44, 0.42), Vector3.ZERO, turret_mat)
+	_pbox(tur, Vector3(0, 0.42, -1.52), Vector3(1.00, 0.30, 0.06), Vector3.ZERO, hull_dark_mat)
 	for sgn in [-1.0, 1.0]:
-		_pbox(tur, Vector3(sgn * 0.62, 0.35, 0.86), Vector3(0.62, 0.72, 0.16), Vector3(0, sgn * 20, 0), turret_mat)
-		_pbox(tur, Vector3(sgn * 0.62, 0.12, 0.95), Vector3(0.5, 0.3, 0.14), Vector3(0, sgn * 20, 0), turret_mat)
-	_pbox(tur, Vector3(0, 0.36, -1.02), Vector3(1.35, 0.62, 0.42), Vector3.ZERO, turret_mat)
+		_pbox(tur, Vector3(sgn * 1.00, 0.55, 0.15), Vector3(0.05, 0.16, 0.24), Vector3.ZERO, hull_dark_mat)
+	# Antenna base.
+	_pcyl(tur, Vector3(-0.85, 0.96, 0.55), 0.03, 0.10, hull_dark_mat, Vector3.UP)
+	# Turret camo patches.
+	for p in [
+		[Vector3(-0.98, 0.62, 0.35), Vector3(0.03, 0.40, 0.75), Vector3(0, 0, 0)],
+		[Vector3(0.98, 0.55, -0.35), Vector3(0.03, 0.34, 0.65), Vector3(0, 0, 0)],
+		[Vector3(0.30, 0.98, 0.55), Vector3(0.60, 0.03, 0.45), Vector3.ZERO],
+		[Vector3(-0.45, 0.98, -0.10), Vector3(0.55, 0.03, 0.40), Vector3.ZERO],
+	]:
+		_pbox(tur, p[0], p[1], p[2], camo_g_mat)
+	_pbox(tur, Vector3(-0.90, 0.75, -0.55), Vector3(0.03, 0.30, 0.55), Vector3.ZERO, camo_b_mat)
+	_pbox(tur, Vector3(0.55, 0.95, -0.85), Vector3(0.45, 0.03, 0.35), Vector3.ZERO, camo_b_mat)
+	_build_gun(Vector3(0, 0.34, 1.00), 0.0)
+	return tur
 
-	_pcyl(tur, Vector3(-0.45, 0.93, -0.25), 0.27, 0.24, turret_mat, Vector3.UP)
-	_pbox(tur, Vector3(-0.45, 1.06, -0.25), Vector3(0.5, 0.03, 0.24), Vector3.ZERO, dark_mat)
+func dark_slit_mat() -> StandardMaterial3D:
+	return slit_mat
+
+# --------------------------------------------------------------- T-34 ------
+
+func _t34_hull() -> void:
+	var tw: float = data["track_width"]
+	# Center tub + sponsons.
+	_pbox(self, Vector3(0, 0.98, 0), Vector3(2.15, 1.35, 5.9), Vector3.ZERO, hull_dark_mat)
+	for sgn in [-1.0, 1.0]:
+		_pbox(self, Vector3(sgn * 1.22, 1.38, 0), Vector3(0.85, 0.52, 5.9), Vector3.ZERO, hull_mat)
+	# Full-width deck.
+	_pbox(self, Vector3(0, 1.66, -0.1), Vector3(3.0, 0.08, 5.9), Vector3.ZERO, hull_mat)
+	# Single 60-degree glacis with driver hatch and bow MG ball.
+	_pbox(self, Vector3(0, 1.14, 2.62), Vector3(3.0, 1.55, 0.12), Vector3(60, 0, 0), hull_mat)
+	_pbox(self, Vector3(0, 0.42, 3.10), Vector3(3.0, 0.55, 0.12), Vector3(12, 0, 0), hull_mat)
+	_pbox(self, Vector3(-0.72, 1.32, 2.45), Vector3(0.55, 0.06, 0.5), Vector3(60, 0, 0), hull_dark_mat)
+	_psph(self, Vector3(0.65, 1.05, 2.95), Vector3(0.24, 0.20, 0.18), hull_dark_mat)
+	# Sloped rear plate.
+	_pbox(self, Vector3(0, 1.02, -3.02), Vector3(3.0, 1.30, 0.12), Vector3(45, 0, 0), hull_mat)
+
+func _t34_gear() -> void:
+	var tw: float = data["track_width"]
+	for sgn: float in [-1.0, 1.0]:
+		var tx := sgn * tw * 0.5
+		# Five big road wheels.
+		for i in 5:
+			var wz := 1.95 - float(i) * 0.95
+			_pcyl(self, Vector3(tx, 0.46, wz), 0.46, 0.22, rubber_mat)
+			_pcyl(self, Vector3(tx, 0.46, wz), 0.36, 0.24, wheel_mat)
+			_pcyl(self, Vector3(tx, 0.46, wz), 0.22, 0.26, hull_dark_mat)
+			_pcyl(self, Vector3(tx, 0.46, wz), 0.08, 0.28, rubber_mat)
+		# Raised idler front, sprocket rear.
+		_pcyl(self, Vector3(tx, 0.58, 2.62), 0.30, 0.18, rubber_mat)
+		_pcyl(self, Vector3(tx, 0.58, 2.62), 0.18, 0.20, wheel_mat)
+		var spr_z := -2.55
+		_pcyl(self, Vector3(tx, 0.58, spr_z), 0.31, 0.18, wheel_mat)
+		var teeth := PackedVector3Array()
+		for k in 10:
+			var a := TAU * float(k) / 10.0
+			teeth.append(Vector3(0, cos(a) * 0.325, sin(a) * 0.325))
+		var teeth_root := Node3D.new()
+		var tpos := Vector3(tx, 0.58, spr_z)
+		teeth_root.position = tpos
+		add_child(teeth_root)
+		_multi_boxes(teeth_root, Vector3(0.20, 0.05, 0.09), track_mat, teeth)
+		_teeth_nodes.append(teeth_root)
+		_teeth_pos.append(tpos)
+		_teeth_ang.append(0.0)
+		# Tracks: bottom run, top run (rides on wheels, no return rollers).
+		var links := PackedVector3Array()
+		var n_low := int(5.2 / 0.36)
+		for i in n_low:
+			links.append(Vector3(tx, 0.24, 2.45 - float(i) * 0.36))
+		var n_top := int(4.4 / 0.36)
+		for i in n_top:
+			links.append(Vector3(tx, 0.96, 2.15 - float(i) * 0.36))
+		_multi_boxes(self, Vector3(0.46, 0.05, 0.18), track_mat, links)
+		_pbox(self, Vector3(tx, 0.66, 2.55), Vector3(0.46, 0.08, 0.70), Vector3(58, 0, 0), track_mat)
+		_pbox(self, Vector3(tx, 0.66, -2.48), Vector3(0.46, 0.08, 0.62), Vector3(-58, 0, 0), track_mat)
+		# Fenders + mudflaps.
+		_pbox(self, Vector3(sgn * 1.22, 0.94, 0), Vector3(0.80, 0.04, 5.7), Vector3.ZERO, hull_dark_mat)
+		_pbox(self, Vector3(sgn * 1.22, 0.80, 3.05), Vector3(0.72, 0.30, 0.05), Vector3(30, 0, 0), hull_dark_mat)
+		_pbox(self, Vector3(sgn * 1.22, 0.80, -3.0), Vector3(0.72, 0.30, 0.05), Vector3(-30, 0, 0), hull_dark_mat)
+
+func _t34_details() -> void:
+	var T := 1.70
+	# Two-piece engine deck hatches + mushroom vents.
+	for sgn in [-1.0, 1.0]:
+		_pbox(self, Vector3(sgn * 0.62, T + 0.03, -1.55), Vector3(0.95, 0.05, 0.95), Vector3.ZERO, hull_dark_mat)
+		_pcyl(self, Vector3(sgn * 0.95, T + 0.05, -0.45), 0.14, 0.10, hull_dark_mat, Vector3.UP)
+		_psph(self, Vector3(sgn * 0.95, T + 0.10, -0.45), Vector3(0.28, 0.16, 0.28), hull_dark_mat)
+	# Rear external cylindrical fuel tanks.
+	for sgn in [-1.0, 1.0]:
+		_pcyl(self, Vector3(sgn * 1.42, 1.22, -2.30), 0.24, 1.15, accent_mat, Vector3.FORWARD)
+		_pcyl(self, Vector3(sgn * 1.42, 1.22, -2.88), 0.25, 0.05, hull_dark_mat, Vector3.FORWARD)
+		_pbox(self, Vector3(sgn * 1.42, 1.22, -1.68), Vector3(0.06, 0.30, 0.06), Vector3.ZERO, hull_dark_mat)
+	# Headlight + horn on the glacis.
+	_pcyl(self, Vector3(-0.95, 1.55, 2.30), 0.10, 0.08, hull_dark_mat, Vector3.FORWARD)
+	_pcyl(self, Vector3(-0.95, 1.55, 2.37), 0.06, 0.02, lens_mat, Vector3.FORWARD)
+	_psph(self, Vector3(0.95, 1.58, 2.25), Vector3(0.16, 0.14, 0.14), hull_dark_mat)
+	# Spare track links on the glacis, tow hooks front.
+	for i in 3:
+		_pbox(self, Vector3(0.3 + float(i) * 0.24, 1.52, 2.55), Vector3(0.20, 0.05, 0.5), Vector3(60, 0, 0), track_mat)
+	for sgn in [-1.0, 1.0]:
+		_pbox(self, Vector3(sgn * 0.85, 0.60, 3.20), Vector3(0.14, 0.12, 0.16), Vector3.ZERO, accent_mat)
+	# Exhausts on the lower rear.
+	for sgn in [-1.0, 1.0]:
+		_pbox(self, Vector3(sgn * 0.55, 0.55, -3.16), Vector3(0.30, 0.22, 0.10), Vector3.ZERO, hull_dark_mat)
+
+func _t34_turret() -> Node3D:
+	var tur := Node3D.new()
+	tur.name = "Turret"
+	tur.position = turret_pivot
+	add_child(tur)
+	# Hexagonal cast turret, wider at the rear with the characteristic overhang.
+	_turret_shell(tur, Vector3(0, 0.50, -0.12), 0.94, 1.14, 2.05, 6, 0.44, turret_mat, PI / 6.0)
+	_pcyl(tur, Vector3(0, 0.03, -0.12), 1.18, 0.10, hull_dark_mat, Vector3.UP)
+	# Rounded cylindrical mantlet.
+	_pcyl(tur, Vector3(0, 0.32, 0.98), 0.40, 0.45, turret_mat, Vector3.FORWARD)
+	_pcyl(tur, Vector3(0, 0.32, 1.16), 0.30, 0.10, hull_dark_mat, Vector3.FORWARD)
+	# Commander's cupola with hatch, loader's two-piece hatch lids.
+	_pcyl(tur, Vector3(-0.42, 0.94, -0.60), 0.29, 0.22, turret_mat, Vector3.UP)
+	_pcyl(tur, Vector3(-0.42, 1.06, -0.60), 0.32, 0.04, turret_mat, Vector3.UP)
+	_psph(tur, Vector3(-0.42, 1.08, -0.60), Vector3(0.20, 0.12, 0.20), hull_dark_mat)
 	for k in 5:
 		var a := TAU * float(k) / 5.0
-		var px := -0.45 + cos(a) * 0.27
-		var pz := -0.25 + sin(a) * 0.27
-		_pbox(tur, Vector3(px, 0.97, pz), Vector3(0.1, 0.05, 0.02), Vector3(0, rad_to_deg(-a) + 90.0, 0), slit_mat)
-	_pcyl(tur, Vector3(0.42, 0.93, -0.35), 0.19, 0.05, dark_mat, Vector3.UP)
-	_pcyl(tur, Vector3(0.05, 0.93, 0.30), 0.10, 0.09, dark_mat, Vector3.UP)
-
+		var px := -0.42 + cos(a) * 0.29
+		var pz := -0.60 + sin(a) * 0.29
+		_pbox(tur, Vector3(px, 0.98, pz), Vector3(0.09, 0.05, 0.03), Vector3(0, rad_to_deg(-a) + 90.0, 0), slit_mat)
+	_pcyl(tur, Vector3(0.40, 0.90, -0.55), 0.25, 0.03, hull_dark_mat, Vector3.UP)
+	_pcyl(tur, Vector3(0.40, 0.92, -0.12), 0.25, 0.03, hull_dark_mat, Vector3.UP)
+	# Ventilator dome, rear MG port, pistol ports.
+	_psph(tur, Vector3(0.42, 0.90, 0.45), Vector3(0.24, 0.14, 0.24), hull_dark_mat)
+	_pbox(tur, Vector3(0, 0.35, -1.20), Vector3(0.30, 0.24, 0.10), Vector3.ZERO, hull_dark_mat)
 	for sgn in [-1.0, 1.0]:
-		for k in 3:
-			var sld_pos := Vector3(sgn * (tr * 0.72), 0.52, 0.62 - k * 0.17)
-			_pcyl(tur, sld_pos, 0.045, 0.17, dark_mat, Vector3.RIGHT)
-		_pbox(tur, Vector3(sgn * (tr * 0.62), 0.5, -0.55), Vector3(0.06, 0.2, 0.45), Vector3.ZERO, track_mat)
-	_pbox(tur, Vector3(0, 0.72, -0.75), Vector3(0.06, 0.1, 0.06), Vector3.ZERO, dark_mat)
-	_pbox(tur, Vector3(0, 0.72, 0.6), Vector3(0.06, 0.1, 0.06), Vector3.ZERO, dark_mat)
+		_pbox(tur, Vector3(sgn * 0.95, 0.50, 0.30), Vector3(0.05, 0.15, 0.22), Vector3.ZERO, hull_dark_mat)
+	_build_gun(Vector3(0, 0.32, 0.95), 0.0)
+	return tur
 
+# ------------------------------------------------------------------ gun ----
+
+func _build_gun(base: Vector3, _unused: float) -> void:
 	var gun := Node3D.new()
 	gun.name = "GunPivot"
-	tur.add_child(gun)
-	var mantlet_pos := Vector3(0, 0.3, 0.9)
-	for p in data["turret_plates"]:
-		if p["id"] == "mantlet":
-			mantlet_pos = p["pos"]
-			break
-	_gun_base = Vector3(0, mantlet_pos.y, mantlet_pos.z - 0.35)
-	gun.position = _gun_base
+	_turret_node.add_child(gun)
+	_gun_base = base
+	gun.position = base
 	var g: Dictionary = GameData.GUNS[data["gun"]]
 	var bd: float = g["barrel_d"]
 	var barrel_l: float = g["length"]
-	_pbox(gun, Vector3(0, 0, 0.36), Vector3(0.98, 0.60, 0.34), Vector3.ZERO, turret_mat)
-	_pbox(gun, Vector3(0, -0.02, -0.05), Vector3(0.42, 0.44, 0.72), Vector3.ZERO, dark_mat)
-	_pcyl(gun, Vector3(0, 0, 0.55), bd * 1.9, 0.5, barrel_mat, Vector3.FORWARD)
-	var mid_a := 0.80
-	var mid_b := barrel_l - 0.44
+	_pbox(gun, Vector3(0, 0, 0.20), Vector3(0.55, 0.42, 0.55), Vector3.ZERO, hull_dark_mat)
+	_pcyl(gun, Vector3(0, 0, 0.42), bd * 1.8, 0.45, barrel_mat, Vector3.FORWARD)
+	var mid_a := 0.62
+	var mid_b := barrel_l - 0.30
 	var mid_len := mid_b - mid_a
 	if mid_len > 0.02:
-		_pcyl(gun, Vector3(0, 0, mid_a + mid_len * 0.5), bd * 1.12, mid_len, barrel_mat, Vector3.FORWARD)
-	_pcyl(gun, Vector3(0, 0, barrel_l - 0.28), bd * 1.5, 0.32, barrel_mat, Vector3.FORWARD)
-	_pcyl(gun, Vector3(0, 0, barrel_l - 0.06), bd * 1.28, 0.14, dark_mat, Vector3.FORWARD)
-	_pcyl(gun, Vector3(0.28, 0.06, 0.75), 0.03, 0.5, dark_mat, Vector3.FORWARD)
+		_pcyl(gun, Vector3(0, 0, mid_a + mid_len * 0.5), bd * 1.05, mid_len, barrel_mat, Vector3.FORWARD)
+	if style == "panther":
+		# Double-baffle muzzle brake.
+		_pcyl(gun, Vector3(0, 0, barrel_l - 0.22), bd * 1.6, 0.16, barrel_mat, Vector3.FORWARD)
+		_pcyl(gun, Vector3(0, 0, barrel_l - 0.06), bd * 1.4, 0.10, barrel_mat, Vector3.FORWARD)
+	else:
+		_pcyl(gun, Vector3(0, 0, barrel_l - 0.10), bd * 1.35, 0.18, barrel_mat, Vector3.FORWARD)
+		_pcyl(gun, Vector3(0, 0, barrel_l - 0.02), bd * 1.2, 0.08, hull_dark_mat, Vector3.FORWARD)
+	# Coaxial machine gun.
+	_pcyl(gun, Vector3(0.24, 0.04, 0.55), 0.035, 0.55, hull_dark_mat, Vector3.FORWARD)
 	_muzzle = Node3D.new()
 	_muzzle.name = "Muzzle"
-	_muzzle.position = Vector3(0, 0, g["length"] + g["muzzle_offset"])
+	_muzzle.position = Vector3(0, 0, barrel_l + g["muzzle_offset"])
 	gun.add_child(_muzzle)
 	_gun_pivot = gun
-	return tur
 
 func turret() -> Node3D:
 	return _turret_node
@@ -349,12 +732,23 @@ func fire_feedback(power: float) -> void:
 	_recoil_tween = create_tween()
 	_recoil_tween.tween_property(_gun_pivot, "position", _gun_base, 0.4).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
 
-## Only the visible spinning parts (sprocket teeth) are animated; tires and
-## hubs are smooth cylinders whose rotation is not visible, so they stay
-## static inside their batches.
+## GLB path: drive the imported skinned track animations. Fallback path:
+## spin the visible sprocket teeth (wheels are smooth discs, not worth it).
 func spin_wheels(speed: float, dt: float) -> void:
+	if _anim != null and _anim_fwd != "":
+		if absf(speed) < 0.3:
+			if _anim.is_playing():
+				_anim.stop()
+			return
+		var clip := _anim_fwd if speed >= 0.0 else _anim_bwd
+		if clip == "":
+			clip = _anim_fwd
+		if _anim.current_animation != clip:
+			_anim.play(clip)
+		_anim.speed_scale = clampf(absf(speed) / 2.2, 0.4, 2.5)
+		return
 	if absf(speed) < 0.01:
 		return
 	for i in _teeth_nodes.size():
-		_teeth_ang[i] += speed * dt / 0.40
+		_teeth_ang[i] += speed * dt / 0.42
 		_teeth_nodes[i].transform = Transform3D(Basis(Vector3(1, 0, 0), _teeth_ang[i]), _teeth_pos[i])

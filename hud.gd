@@ -38,14 +38,14 @@ func build() -> void:
 	add_child(root)
 	root.draw.connect(_on_draw)
 
-	fire_btn = _make_button("FIRE", Vector2(0.84, 0.70), Vector2(0.14, 0.24), 30)
+	fire_btn = _make_button("FIRE", Vector2(0.82, 0.58), Vector2(0.16, 0.32), 34)
 	fire_btn.button_down.connect(_fire_down)
 	fire_btn.button_up.connect(_fire_up)
-	shell_btn = _make_button("AP", Vector2(0.70, 0.84), Vector2(0.11, 0.13), 20)
+	shell_btn = _make_button("AP", Vector2(0.66, 0.82), Vector2(0.13, 0.16), 24)
 	shell_btn.pressed.connect(_shell_pressed)
-	reset_btn = _make_button("RESET", Vector2(0.865, 0.03), Vector2(0.12, 0.06), 18)
+	reset_btn = _make_button("RESET", Vector2(0.855, 0.03), Vector2(0.135, 0.075), 18)
 	reset_btn.pressed.connect(_reset_pressed)
-	pause_btn = _make_button("| |", Vector2(0.02, 0.03), Vector2(0.09, 0.06), 18)
+	pause_btn = _make_button("| |", Vector2(0.02, 0.03), Vector2(0.10, 0.075), 20)
 	pause_btn.pressed.connect(func(): menu_requested.emit())
 
 func _fire_down() -> void:
@@ -70,13 +70,13 @@ func _make_button(text: String, anchor: Vector2, size_frac: Vector2, font_size: 
 	b.anchor_right = anchor.x + size_frac.x
 	b.anchor_bottom = anchor.y + size_frac.y
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.12, 0.14, 0.12, 0.72)
-	sb.border_color = Color(0.82, 0.86, 0.8, 0.55)
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(10)
+	sb.bg_color = Color(0.10, 0.13, 0.10, 0.78)
+	sb.border_color = Color(0.82, 0.86, 0.8, 0.7)
+	sb.set_border_width_all(3)
+	sb.set_corner_radius_all(14)
 	b.add_theme_stylebox_override("normal", sb)
 	var sbp := sb.duplicate()
-	sbp.bg_color = Color(0.25, 0.3, 0.24, 0.85)
+	sbp.bg_color = Color(0.32, 0.42, 0.28, 0.92)
 	b.add_theme_stylebox_override("pressed", sbp)
 	b.add_theme_stylebox_override("hover", sb)
 	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
@@ -269,7 +269,13 @@ func _draw_target_tag(vp: Vector2) -> void:
 	root.draw_string(_font(14), pos + Vector2(-70, s + 20), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, col)
 
 func _draw_joystick(vp: Vector2) -> void:
-	if tank == null or tank.joy_touch == -1:
+	if tank == null:
+		return
+	if tank.joy_touch == -1:
+		var hint := Vector2(vp.x * 0.13, vp.y * 0.74)
+		root.draw_arc(hint, 86.0, 0, TAU, 40, Color(COL_HUD.r, COL_HUD.g, COL_HUD.b, 0.16), 2.0)
+		root.draw_circle(hint, 22.0, Color(COL_HUD.r, COL_HUD.g, COL_HUD.b, 0.10))
+		root.draw_string(_font(13), hint + Vector2(-26, 118), "DRAG TO DRIVE", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(COL_HUD.r, COL_HUD.g, COL_HUD.b, 0.22))
 		return
 	var origin := tank.joy_origin
 	var vec := tank.joy_vec
@@ -310,6 +316,7 @@ func _draw_xray(vp: Vector2) -> void:
 	var z_span := 5.9
 	var y_span := 1.3
 	var y_base := 0.5
+	var piv_y: float = xt.data["turret"]["pivot"].y
 	for m in xt.modules.values():
 		var pos: Vector3 = m["pos"]
 		var size: Vector3 = m["size"]
@@ -319,7 +326,7 @@ func _draw_xray(vp: Vector2) -> void:
 		var ph: float
 		if m["turret"]:
 			px = origin.x + w * 0.32 + (pos.z + 1.05) / 2.1 * w * 0.34 - size.z * 0.5 * (w * 0.34 / 2.1)
-			py = origin.y + 16 + (1.0 - (pos.y - 1.85) / 0.9) * 34.0 - 8.0
+			py = origin.y + 16 + (1.0 - (pos.y - piv_y) / 0.9) * 34.0 - 8.0
 			pw = size.z * (w * 0.34 / 2.1)
 			ph = size.y * (34.0 / 0.9)
 		else:

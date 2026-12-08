@@ -67,6 +67,7 @@ func _ready() -> void:
 	hud.name = "Hud"
 	add_child(hud)
 	hud.game = self
+	hud.tank = player
 	hud.build()
 	hud.menu_requested.connect(toggle_pause)
 
@@ -94,6 +95,107 @@ func _ready() -> void:
 	rig.target = player
 	if OS.get_environment("PW_AUTOTEST") != "":
 		_autotest.call_deferred()
+	if OS.get_environment("PW_UITEST") != "":
+		_uitest.call_deferred()
+
+func _uitest() -> void:
+	await get_tree().create_timer(1.0).timeout
+	start_battle()
+	await get_tree().create_timer(0.5).timeout
+	var vp := get_viewport()
+	var wsize := Vector2(DisplayServer.window_get_size())
+	if wsize.x <= 0.0:
+		wsize = vp.get_visible_rect().size / 20.0
+	var vscale := wsize / vp.get_visible_rect().size
+	print("UITEST: win=", wsize, " visible=", vp.get_visible_rect().size, " scale=", vscale)
+	print("UITEST: hud.tank=", hud.tank, " player.rig=", player.rig, " state=", state)
+	print("UITEST: fire btn rect=", hud.fire_btn.get_global_rect(), " hud root size=", hud.root.size)
+
+	var pitch0 := rig.cam_pitch
+	var yaw0 := rig.cam_yaw
+	var t := InputEventScreenTouch.new()
+	t.index = 3
+	t.pressed = true
+	t.position = Vector2(1100, 360) * vscale
+	Input.parse_input_event(t)
+	await get_tree().process_frame
+	for i in 10:
+		var d := InputEventScreenDrag.new()
+		d.index = 3
+		d.position = Vector2(1100, 360 - i * 10) * vscale
+		Input.parse_input_event(d)
+		await get_tree().process_frame
+	var t2 := InputEventScreenTouch.new()
+	t2.index = 3
+	t2.pressed = false
+	t2.position = Vector2(1100, 260) * vscale
+	Input.parse_input_event(t2)
+	await get_tree().process_frame
+	print("UITEST: aim drag result cam_pitch ", pitch0, " -> ", rig.cam_pitch, "  cam_yaw ", yaw0, " -> ", rig.cam_yaw)
+
+	var joy_t := InputEventScreenTouch.new()
+	joy_t.index = 5
+	joy_t.pressed = true
+	joy_t.position = Vector2(200, 500) * vscale
+	Input.parse_input_event(joy_t)
+	await get_tree().process_frame
+	var joy_d := InputEventScreenDrag.new()
+	joy_d.index = 5
+	joy_d.position = Vector2(200, 380) * vscale
+	Input.parse_input_event(joy_d)
+	await get_tree().process_frame
+	print("UITEST: joystick touch=", player.joy_touch, " vec=", player.joy_vec, " throttle=", player.throttle_in)
+
+	var fr := hud.fire_btn.get_global_rect()
+	var mm := InputEventMouseMotion.new()
+	mm.position = fr.get_center() * vscale
+	Input.parse_input_event(mm)
+	await get_tree().process_frame
+	var md := InputEventMouseButton.new()
+	md.button_index = MOUSE_BUTTON_LEFT
+	md.pressed = true
+	md.position = fr.get_center() * vscale
+	Input.parse_input_event(md)
+	await get_tree().process_frame
+	var mu := InputEventMouseButton.new()
+	mu.button_index = MOUSE_BUTTON_LEFT
+	mu.pressed = false
+	mu.position = fr.get_center() * vscale
+	Input.parse_input_event(mu)
+	await get_tree().create_timer(0.3).timeout
+	print("UITEST: after FIRE tap reload_left=", player.reload_left, " shells in flight=", shells.size())
+
+	var sb := hud.shell_btn.get_global_rect()
+	var mm2 := InputEventMouseMotion.new()
+	mm2.position = sb.get_center() * vscale
+	Input.parse_input_event(mm2)
+	await get_tree().process_frame
+	var md2 := InputEventMouseButton.new()
+	md2.button_index = MOUSE_BUTTON_LEFT
+	md2.pressed = true
+	md2.position = sb.get_center() * vscale
+	Input.parse_input_event(md2)
+	await get_tree().process_frame
+	var mu2 := InputEventMouseButton.new()
+	mu2.button_index = MOUSE_BUTTON_LEFT
+	mu2.pressed = false
+	mu2.position = sb.get_center() * vscale
+	Input.parse_input_event(mu2)
+	await get_tree().process_frame
+	print("UITEST: after AP tap shell_index=", player.shell_index)
+
+	menu.show_page("settings")
+	await get_tree().process_frame
+	var panel: Panel = menu.settings_panel.get_child(1)
+	var kids := []
+	for c in panel.get_children():
+		kids.append("%s pos=%s size=%s" % [c.get_class(), c.position, c.size])
+	print("UITEST: settings panel rect=", panel.get_global_rect())
+	for k in kids:
+		print("UITEST:   child ", k)
+	menu.show_page("garage")
+	print("UITEST: DONE")
+	get_tree().quit(0)
 
 func _autotest() -> void:
 	await get_tree().create_timer(1.0).timeout

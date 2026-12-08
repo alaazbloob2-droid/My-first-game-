@@ -16,13 +16,14 @@ var barrel_mat: StandardMaterial3D
 
 var _wheels: Array[Node3D] = []
 var _gun_pivot: Node3D
+var _gun_base := Vector3.ZERO
 var _turret_node: Node3D
 var _muzzle: Node3D
 var _recoil_tween: Tween
 var data: Dictionary
 var turret_pivot: Vector3
 
-static func make_mat(color: Color, rough: float = 0.85, metal: float = 0.15) -> StandardMaterial3D:
+static func make_mat(color: Color, rough: float = 0.9, metal: float = 0.05) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = color
 	m.roughness = rough
@@ -36,10 +37,10 @@ func build(tank_data: Dictionary) -> void:
 	hull_mat = make_mat(c["hull"])
 	turret_mat = make_mat(c["turret"])
 	dark_mat = make_mat(c["hull_dark"])
-	track_mat = make_mat(c["track"], 0.95, 0.35)
-	wheel_mat = make_mat(c["wheel"], 0.9, 0.3)
-	accent_mat = make_mat(c["accent"], 0.7, 0.2)
-	barrel_mat = make_mat(c["hull_dark"], 0.75, 0.4)
+	track_mat = make_mat(c["track"], 0.95, 0.1)
+	wheel_mat = make_mat(c["wheel"], 0.9, 0.08)
+	accent_mat = make_mat(c["accent"], 0.75, 0.05)
+	barrel_mat = make_mat(c["hull_dark"], 0.8, 0.1)
 
 	_build_hull_plates()
 	_build_running_gear()
@@ -75,6 +76,10 @@ func _cyl(parent: Node3D, pos: Vector3, radius: float, height: float, mat: Mater
 	return mi
 
 func _build_hull_plates() -> void:
+	var hull0: Dictionary = data["hull"]
+	var core_h: float = hull0["top"] - hull0["bottom"]
+	_box(self, Vector3(0, (hull0["top"] + hull0["bottom"]) * 0.5, 0),
+		Vector3(hull0["width"] - 0.3, core_h, hull0["length"] - 0.25), Vector3.ZERO, hull_mat)
 	for p in data["plates"]:
 		var mi := _box(self, p["pos"], p["size"], p.get("rot", Vector3.ZERO), hull_mat)
 		mi.set_meta("plate_id", p["id"])
@@ -132,6 +137,13 @@ func _build_turret() -> Node3D:
 	var gun := Node3D.new()
 	gun.name = "GunPivot"
 	tur.add_child(gun)
+	var mantlet_pos := Vector3(0, 0.3, 0.9)
+	for p in data["turret_plates"]:
+		if p["id"] == "mantlet":
+			mantlet_pos = p["pos"]
+			break
+	_gun_base = Vector3(0, mantlet_pos.y, mantlet_pos.z - 0.35)
+	gun.position = _gun_base
 	var g: Dictionary = GameData.GUNS[data["gun"]]
 	_cyl(gun, Vector3(0, 0, g["length"] * 0.5), g["barrel_d"], g["length"], barrel_mat, Vector3.FORWARD)
 	_cyl(gun, Vector3(0, 0, g["length"] - 0.35), g["barrel_d"] * 1.5, 0.35, barrel_mat, Vector3.FORWARD)
@@ -159,9 +171,9 @@ func wheels() -> Array[Node3D]:
 func fire_feedback(power: float) -> void:
 	if _recoil_tween and _recoil_tween.is_valid():
 		_recoil_tween.kill()
-	_gun_pivot.position = Vector3(0, 0, -0.22 * power)
+	_gun_pivot.position = _gun_base - Vector3(0, 0, 0.22 * power)
 	_recoil_tween = create_tween()
-	_recoil_tween.tween_property(_gun_pivot, "position", Vector3.ZERO, 0.35).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	_recoil_tween.tween_property(_gun_pivot, "position", _gun_base, 0.35).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
 
 func spin_wheels(speed: float, dt: float) -> void:
 	if absf(speed) < 0.01:

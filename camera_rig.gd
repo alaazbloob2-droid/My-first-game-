@@ -30,7 +30,7 @@ func aim_dir() -> Vector3:
 
 func add_aim(dx: float, dy: float, invert_y: bool) -> void:
 	cam_yaw = wrapf(cam_yaw - dx, -PI, PI)
-	var dyv := dy if not invert_y else -dy
+	var dyv := -dy if not invert_y else dy
 	cam_pitch = clampf(cam_pitch + dyv, PITCH_MIN, PITCH_MAX)
 
 func zoom_by(delta: float) -> void:

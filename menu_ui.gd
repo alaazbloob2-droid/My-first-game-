@@ -73,8 +73,8 @@ func _button(parent: Control, text: String, pos: Vector2, size: Vector2, font_si
 	parent.add_child(b)
 	return b
 
-func _panel(parent: Control, rect: Rect2) -> PanelContainer:
-	var p := PanelContainer.new()
+func _panel(parent: Control, rect: Rect2) -> Panel:
+	var p := Panel.new()
 	p.position = rect.position
 	p.size = rect.size
 	var sb := StyleBoxFlat.new()

@@ -6,6 +6,7 @@ extends Node3D
 signal damaged(info: Dictionary)
 signal knocked_out(info: Dictionary)
 signal module_changed(mod_id: String, state: String)
+signal mg_fired(pos: Vector3)
 
 const DEG := PI / 180.0
 const STATE_OK := "ok"
@@ -48,6 +49,8 @@ var can_fire := true
 # --- damage state ---
 var modules := {}
 var crew := {}
+var addon_state := {}
+var _mg_cd := 0.0
 var burning := 0.0
 var _burn_tick := 0.0
 var death_cause := ""
@@ -58,8 +61,11 @@ var _blob: MeshInstance3D
 func setup(id: String, player: bool) -> void:
 	tank_id = id
 	is_player = player
-	data = GameData.TANKS[id]
-	gun = GameData.GUNS[data["gun"]]
+	data = GameData.tank_entry(id)
+	gun = GameData.gun_entry(data["gun"])
+	addon_state.clear()
+	for a in data.get("addon_armor", []):
+		addon_state[a["id"]] = {"used": false}
 	display_name = data["name"]
 	rng.randomize()
 	aim_yaw_target = 0.0
@@ -154,10 +160,24 @@ func armor_boxes() -> Array:
 			"center": global_transform * tz["pos"],
 			"basis": Basis(rot_q), "size": tz["size"],
 		})
+	for a in data.get("addon_armor", []):
+		var center: Vector3 = (tur.global_transform if a.get("turret", false) else global_transform) * a["pos"]
+		out.append({
+			"id": a["id"], "plate": {"id": a["id"], "label": a["label"], "thick": a.get("thick", 30.0)},
+			"is_track": false, "is_addon": true, "addon": a, "tank": self,
+			"center": center,
+			"basis": (Basis(trot_q) if a.get("turret", false) else Basis(rot_q)) * _plate_basis(a),
+			"size": a["size"],
+		})
 	return out
 
 ## Test a world-space segment against all armor of this tank; nearest hit or {}.
 func segment_hit(from: Vector3, to: Vector3) -> Dictionary:
+	return segment_hit_ex(from, to, false)
+
+## Same, with `skip_addon` to ignore add-on armor boxes (used when the shell
+## has already engaged the add-on layer and continues into the base armor).
+func segment_hit_ex(from: Vector3, to: Vector3, skip_addon: bool) -> Dictionary:
 	var seg := to - from
 	var seg_len := seg.length()
 	if seg_len < 0.0001:
@@ -171,6 +191,8 @@ func segment_hit(from: Vector3, to: Vector3) -> Dictionary:
 	var best_t := INF
 	var best := {}
 	for box in armor_boxes():
+		if skip_addon and box.get("is_addon", false):
+			continue
 		var inv: Basis = (box["basis"] as Basis).inverse()
 		var bc: Vector3 = box["center"]
 		var bsz: Vector3 = box["size"]
@@ -188,6 +210,17 @@ func segment_hit(from: Vector3, to: Vector3) -> Dictionary:
 	best["normal"] = (best["basis"] * best["local_normal"]).normalized()
 	best["dist"] = best["t"]
 	return best
+
+## Distance along `dir` from `from` to the exit face of an armor box
+## (world-space ray vs oriented box, using the box's own basis).
+func _box_exit_t(box: Dictionary, from: Vector3, dir: Vector3) -> float:
+	var inv: Basis = (box["basis"] as Basis).inverse()
+	var o: Vector3 = inv * (from - box["center"])
+	var d: Vector3 = inv * dir
+	var span := GameData.ray_box_span(o, d, Vector3.ZERO, box["size"])
+	if span.x < 0.0:
+		return 0.05
+	return maxf(span.y, 0.05)
 
 static func _entry_normal(o: Vector3, d: Vector3, size: Vector3) -> Vector3:
 	var half := size * 0.5
@@ -228,7 +261,7 @@ func resolve_impact(shell: Dictionary, hit: Dictionary, shell_dir: Vector3) -> D
 		"tank": self, "shell": shell, "plate_id": hit["id"],
 		"plate_label": hit["plate"].get("label", hit["id"]),
 		"point": hit["point"], "normal": hit["normal"], "dist": hit.get("flight", hit["dist"]),
-		"modules": [], "crew": [], "trace": [], "detonation": false,
+		"modules": [], "crew": [], "trace": [], "trace3d": [], "detonation": false,
 		"fire": false, "result": "nonpen", "angle": 0.0, "los": 0.0, "pen_roll": 0.0,
 	}
 	var local_hit: Vector3 = global_transform.affine_inverse() * hit["point"]
@@ -243,14 +276,86 @@ func resolve_impact(shell: Dictionary, hit: Dictionary, shell_dir: Vector3) -> D
 		_finish_impact(info)
 		return info
 
+	var flight0: float = info["dist"]
+	if hit.get("is_addon", false):
+		var addon_mod := _addon_engage(hit, shell, info)
+		if addon_mod["stop"]:
+			info["result"] = addon_mod["stop_result"]
+			info["trace"] = [trace_xz]
+			_finish_impact(info)
+			return info
+		shell = addon_mod["shell"]
+		var past: Vector3 = hit["point"] + shell_dir * (_box_exit_t(hit, hit["point"], shell_dir) + 0.08)
+		var base := segment_hit_ex(past, past + shell_dir * 12.0, true)
+		if base.is_empty():
+			info["result"] = "nonpen"
+			info["trace"] = [trace_xz]
+			_finish_impact(info)
+			return info
+		hit = base
+		hit["flight"] = flight0
+		local_hit = global_transform.affine_inverse() * hit["point"]
+		trace_xz = Vector2(local_hit.z, local_hit.y)
+		info["plate_id"] = hit["id"]
+		info["plate_label"] = hit["plate"].get("label", hit["id"])
+		info["point"] = hit["point"]
+		info["normal"] = hit["normal"]
+
 	var cosang := clampf((-shell_dir).dot(hit["normal"]), -1.0, 1.0)
 	var angle := rad_to_deg(acos(cosang))
-	if shell["type"] == "he":
+	var mech := GameData.mechanic(shell)
+	if mech == "he":
 		_resolve_he(shell, hit, info, shell_dir, local_hit, trace_xz)
+	elif mech == "ce":
+		_resolve_ce(shell, hit, info, angle, shell_dir, local_hit, trace_xz)
 	else:
 		_resolve_ap(shell, hit, info, angle, shell_dir, local_hit, trace_xz)
 	_finish_impact(info)
 	return info
+
+## Engage an add-on armor box with the incoming shell. Returns
+## {stop: bool, stop_result: String, shell: Dictionary}; when not stopped the
+## returned shell copy carries the reduced penetration for the base armor.
+func _addon_engage(hit: Dictionary, shell: Dictionary, info: Dictionary) -> Dictionary:
+	var a: Dictionary = hit["addon"]
+	var kind: String = a.get("type", "skirt")
+	var mech := GameData.mechanic(shell)
+	info["addon"] = a["label"]
+	info["addon_type"] = kind
+	if kind == "era":
+		var st: Dictionary = addon_state.get(a["id"], {"used": false})
+		if st["used"]:
+			return {"stop": false, "stop_result": "", "shell": shell}
+		if mech == "ce":
+			st["used"] = true
+			if info.has("trace3d"):
+				info["trace3d"].append(hit["point"])
+			return {"stop": true, "stop_result": "era", "shell": shell}
+		var ske := shell.duplicate()
+		_scale_pen(ske, mech, a.get("ke_mult", 0.88))
+		return {"stop": false, "stop_result": "", "shell": ske}
+	if kind == "slat":
+		if mech == "ce" and rng.randf() < a.get("fuse_chance", 0.6):
+			if info.has("trace3d"):
+				info["trace3d"].append(hit["point"])
+			return {"stop": true, "stop_result": "slat", "shell": shell}
+		return {"stop": false, "stop_result": "", "shell": shell}
+	var sh2 := shell.duplicate()
+	if mech == "ce":
+		_scale_pen(sh2, mech, a.get("ce_mult", 0.7))
+	elif mech == "ke":
+		_scale_pen(sh2, mech, a.get("ke_mult", 0.97))
+	return {"stop": false, "stop_result": "", "shell": sh2}
+
+func _scale_pen(sh: Dictionary, mech: String, mult: float) -> void:
+	if mech == "ce":
+		var p := GameData.ce_pen(sh) * mult
+		sh["pen"] = p
+		sh["pen_10m"] = p
+		sh["pen_500m"] = p
+	else:
+		sh["pen_10m"] = sh.get("pen_10m", 0.0) * mult
+		sh["pen_500m"] = sh.get("pen_500m", 0.0) * mult
 
 func _finish_impact(info: Dictionary) -> void:
 	damaged.emit(info)
@@ -265,7 +370,9 @@ func _resolve_ap(shell: Dictionary, hit: Dictionary, info: Dictionary, angle: fl
 		if res["result"] == "ric":
 			return
 		var hit_local := local_hit
-		for sid in ["periscope", "radio", "ring"]:
+		for sid in ["periscope", "radio", "ring", "optics", "sensor"]:
+			if not modules.has(sid):
+				continue
 			var mp_local: Vector3 = global_transform.affine_inverse() * _box_world_center(modules[sid]["turret"], modules[sid]["pos"])
 			if (mp_local - hit_local).length() < 1.3:
 				_damage_module(sid, shell["damage"] * 0.18, info)
@@ -292,15 +399,64 @@ func _resolve_ap(shell: Dictionary, hit: Dictionary, info: Dictionary, angle: fl
 		var exit_local: Vector3 = global_transform.affine_inverse() * found["exit"]
 		info["trace"].append(Vector2(exit_local.z, exit_local.y))
 		info["trace3d"].append(found["exit"])
-		energy *= shell["spall_factor"]
+		energy *= shell.get("spall_factor", 0.45)
 		from = found["exit"] + shell_dir * 0.06
 	if energy > 0.10:
 		_shatter_splash(hit["point"], shell_dir, shell["damage"], hit_ids, info)
-	if modules["ammo"]["hp"] <= 0.0 and rng.randf() < 0.75:
-		info["detonation"] = true
-		_detonate(info)
+	if modules.has("ammo") and modules["ammo"]["hp"] <= 0.0 and rng.randf() < 0.75:
+		_maybe_detonate(info)
 	elif rng.randf() < 0.14 and burning <= 0.0:
 		_start_fire(info, 0.5)
+
+## Shaped-charge (HEAT / ATGM) penetration: the jet tunnelling through the
+## fighting compartment. Same interior ray-march as AP, but the behind-armor
+## effect comes from the jet and its residual blast.
+func _resolve_ce(shell: Dictionary, hit: Dictionary, info: Dictionary, angle: float, shell_dir: Vector3, local_hit: Vector3, trace_xz: Vector2) -> void:
+	var res := GameData.resolve_ce(shell, hit["plate"], angle, rng)
+	info["result"] = res["result"]
+	info["angle"] = res["angle"]
+	info["los"] = res["los"]
+	info["pen_roll"] = res["pen_roll"]
+	info["trace"] = [trace_xz]
+	if res["result"] != "pen":
+		_he_surface_spall(local_hit, shell, info)
+		return
+	info["trace3d"] = [hit["point"]]
+	var from: Vector3 = hit["point"] + shell_dir * 0.06
+	var energy := 1.0
+	var guard := 0
+	var hit_ids := {}
+	while energy > 0.14 and guard < 6:
+		guard += 1
+		var found := _first_interior_hit(from, shell_dir)
+		if found.is_empty():
+			break
+		hit_ids[found["id"]] = true
+		if found["kind"] == "module":
+			_damage_module(found["id"], shell["damage"] * energy, info)
+		else:
+			_roll_crew_hit(found["id"], 0.42 + 0.33 * energy, 0.40, info)
+		var exit_local: Vector3 = global_transform.affine_inverse() * found["exit"]
+		info["trace"].append(Vector2(exit_local.z, exit_local.y))
+		info["trace3d"].append(found["exit"])
+		energy *= shell.get("spall_factor", 0.5)
+		from = found["exit"] + shell_dir * 0.06
+	if energy > 0.10:
+		_shatter_splash(hit["point"], shell_dir, shell["damage"], hit_ids, info)
+	if modules.has("ammo") and modules["ammo"]["hp"] <= 0.0 and rng.randf() < 0.75:
+		_maybe_detonate(info)
+	elif rng.randf() < 0.14 and burning <= 0.0:
+		_start_fire(info, 0.5)
+
+## Ammo rack went up. With blowout panels the charge vents out of the top and
+## the tank survives (module black); without them it is a catastrophic kill.
+func _maybe_detonate(info: Dictionary) -> void:
+	var am: Dictionary = modules["ammo"]
+	if am["def"].get("blowout", false):
+		info["blowout"] = true
+		return
+	info["detonation"] = true
+	_detonate(info)
 
 ## Post-pen fragmentation: the projectile breaks up inside and sprays the
 ## fighting compartment. Damages modules near the penetration channel that
@@ -336,9 +492,8 @@ func _resolve_he(shell: Dictionary, hit: Dictionary, info: Dictionary, shell_dir
 		info["result"] = "pen"
 		info["trace3d"] = [hit["point"]]
 		_interior_blast(local_hit, shell["blast_radius"] * 0.9, shell["damage"] * 1.1, info)
-		if modules["ammo"]["hp"] <= 0.0 and rng.randf() < 0.75:
-			info["detonation"] = true
-			_detonate(info)
+		if modules.has("ammo") and modules["ammo"]["hp"] <= 0.0 and rng.randf() < 0.75:
+			_maybe_detonate(info)
 	else:
 		info["result"] = "nonpen" if res["result"] == "nonpen" else "ric"
 		_he_surface_spall(local_hit, shell, info)
@@ -365,7 +520,9 @@ func surface_blast(world_point: Vector3, shell: Dictionary, info: Dictionary) ->
 		_damage_module("track_l", shell["damage"] * 0.4, info)
 	if modules["track_r"]["hp"] > 0.0 and absf(local_center.x - data["track_width"] * 0.5) < 1.0:
 		_damage_module("track_r", shell["damage"] * 0.4, info)
-	for sid in ["periscope", "radio", "ring", "transmission"]:
+	for sid in ["periscope", "radio", "ring", "transmission", "optics", "sensor", "engine"]:
+		if not modules.has(sid):
+			continue
 		var mp_local: Vector3 = global_transform.affine_inverse() * _box_world_center(modules[sid]["turret"], modules[sid]["pos"])
 		if (mp_local - local_center).length() < radius * 0.5:
 			_damage_module(sid, shell["damage"] * 0.2, info)
@@ -432,6 +589,8 @@ func _injure_crew(id: String, killed: bool, info: Dictionary) -> void:
 	var c: Dictionary = crew[id]
 	if not c["alive"]:
 		return
+	if info.has("crew_transitions"):
+		info["crew_transitions"].append(id)
 	if killed:
 		c["alive"] = false
 		c["injured"] = false
@@ -455,7 +614,7 @@ func _damage_module(id: String, amount: float, info: Dictionary) -> void:
 	if after != before:
 		module_changed.emit(id, after)
 	if info.has("modules"):
-		info["modules"].append({"id": id, "hp": m["hp"], "max": m["max"]})
+		info["modules"].append({"id": id, "hp": m["hp"], "max": m["max"], "from": before, "to": after})
 	if id == "engine" and after == STATE_DEAD and rng.randf() < 0.45:
 		_start_fire(info, 1.0)
 	if (id == "fuel_l" or id == "fuel_r") and after == STATE_DEAD and rng.randf() < 0.5:
@@ -527,26 +686,40 @@ func repair_all() -> void:
 # ---------------------------------------------------------------- shooting ---
 
 func current_shell() -> Dictionary:
-	return GameData.SHELLS[gun["shells"][shell_index]]
+	return GameData.shell_entry(gun["shells"][shell_index])
+
+func mg_gun() -> Dictionary:
+	var mg: Dictionary = data.get("mg", {})
+	if mg.is_empty():
+		return {}
+	return GameData.gun_entry(mg.get("gun", ""))
 
 func cycle_shell() -> void:
 	shell_index = (shell_index + 1) % gun["shells"].size()
 
 func reload_time() -> float:
 	var t: float = gun["reload"]
-	if not crew["loader"]["alive"]:
-		t *= 2.6
-	elif crew["loader"]["injured"]:
-		t *= 1.6
-	if modules["breech"]["hp"] <= 0.0:
-		t *= 3.0
-	elif modules["breech"]["hp"] < modules["breech"]["max"] * 0.5:
-		t *= 1.5
-	if modules["ammo"]["hp"] <= 0.0:
-		t *= 2.2
-	elif modules["ammo"]["hp"] < modules["ammo"]["max"] * 0.5:
-		t *= 1.3
-	if not crew["commander"]["alive"]:
+	if crew.has("loader"):
+		if not crew["loader"]["alive"]:
+			t *= 2.6
+		elif crew["loader"]["injured"]:
+			t *= 1.6
+	if modules.has("breech"):
+		if modules["breech"]["hp"] <= 0.0:
+			t *= 3.0
+		elif modules["breech"]["hp"] < modules["breech"]["max"] * 0.5:
+			t *= 1.5
+	if modules.has("autoloader"):
+		if modules["autoloader"]["hp"] <= 0.0:
+			t *= 3.2
+		elif modules["autoloader"]["hp"] < modules["autoloader"]["max"] * 0.5:
+			t *= 1.6
+	if modules.has("ammo"):
+		if modules["ammo"]["hp"] <= 0.0:
+			t *= 2.2
+		elif modules["ammo"]["hp"] < modules["ammo"]["max"] * 0.5:
+			t *= 1.3
+	if crew.has("commander") and not crew["commander"]["alive"]:
 		t *= 1.1
 	return t
 
@@ -559,7 +732,11 @@ func movement_dispersion() -> float:
 func try_fire() -> Dictionary:
 	if not alive or reload_left > 0.0 or not can_fire:
 		return {}
+	if modules.has("gun") and modules["gun"]["hp"] <= 0.0:
+		return {}
 	var spread_deg := dispersion + movement_dispersion()
+	if modules.has("gun") and modules["gun"]["hp"] < modules["gun"]["max"] * 0.5:
+		spread_deg += 1.4
 	var muzzle := model.muzzle()
 	var mpos := muzzle.global_position
 	var basis := muzzle.global_transform.basis
@@ -582,6 +759,32 @@ func try_fire() -> Dictionary:
 		shell_spawner.call(shot)
 	return shot
 
+## Coax machine gun burst. Rapid, low damage: chews exposed optics, sensors
+## and tracks, and only pens very thin armor.
+func try_fire_mg() -> Dictionary:
+	if not alive or _mg_cd > 0.0 or not can_fire:
+		return {}
+	var mg := mg_gun()
+	if mg.is_empty():
+		return {}
+	_mg_cd = mg.get("reload", 0.12)
+	var muzzle := model.muzzle()
+	var mpos: Vector3 = muzzle.global_position + muzzle.global_transform.basis * Vector3(0.28, -0.08, 0.0)
+	var basis := muzzle.global_transform.basis
+	var dir := (basis * Vector3(0, 0, 1)).normalized()
+	var spread_deg := 0.55 + dispersion * 0.4 + movement_dispersion() * 0.3
+	var yaw_off := deg_to_rad(rng.randf_range(-spread_deg, spread_deg))
+	var pitch_off := deg_to_rad(rng.randf_range(-spread_deg, spread_deg))
+	var right := (basis * Vector3(1, 0, 0)).normalized()
+	dir = (Basis(Vector3.UP, yaw_off) * (Basis(right, pitch_off) * dir)).normalized()
+	var sh: Dictionary = GameData.shell_entry(mg["shell"])
+	var speed: float = sh["vel"] * rng.randf_range(0.97, 1.03)
+	var shot := {"pos": mpos, "dir": dir, "vel": dir * speed, "shell": sh, "owner": self}
+	mg_fired.emit(mpos)
+	if shell_spawner.is_valid():
+		shell_spawner.call(shot)
+	return shot
+
 func gun_dir() -> Vector3:
 	return (model.muzzle().global_transform.basis * Vector3(0, 0, 1)).normalized()
 
@@ -590,6 +793,7 @@ func gun_tip() -> Vector3:
 
 ## Deterministic "what will this shot do" probe along the gun bore, used by
 ## the HUD penetration indicator. No dice rolled: median pen vs LOS thickness.
+## Mirrors the add-on armor engagement of a real shot.
 func aim_probe(victim: Tank) -> Dictionary:
 	var from := gun_tip()
 	var dir := gun_dir()
@@ -602,22 +806,49 @@ func aim_probe(victim: Tank) -> Dictionary:
 	if hit["is_track"]:
 		out["result"] = "pen"
 		out["los"] = 12.0
-		out["pen"] = shell["pen"] if shell["type"] == "he" else GameData.pen_at(shell, flight)
+		out["pen"] = shell["pen"] if GameData.mechanic(shell) == "he" else GameData.pen_at(shell, flight)
 		out["angle"] = 0.0
 		return out
+	if hit.get("is_addon", false):
+		var dummy := {}
+		var addon_mod := victim._addon_engage(hit, shell, dummy)
+		out["addon"] = String(hit["plate"].get("label", hit["id"]))
+		if addon_mod["stop"]:
+			out["result"] = addon_mod["stop_result"]
+			out["los"] = hit["plate"].get("thick", 30.0)
+			out["pen"] = GameData.ce_pen(shell) if GameData.mechanic(shell) == "ce" else GameData.pen_at(shell, flight)
+			out["angle"] = 0.0
+			return out
+		shell = addon_mod["shell"]
+		var past: Vector3 = hit["point"] + dir * (victim._box_exit_t(hit, hit["point"], dir) + 0.08)
+		var base := victim.segment_hit_ex(past, past + dir * 12.0, true)
+		if base.is_empty():
+			out["result"] = "nonpen"
+			out["los"] = hit["plate"].get("thick", 30.0)
+			out["pen"] = GameData.ce_pen(shell) if GameData.mechanic(shell) == "ce" else GameData.pen_at(shell, flight)
+			out["angle"] = 0.0
+			return out
+		hit = base
+		out["plate"] = String(hit["plate"].get("label", hit["id"]))
 	var cosang := clampf((-dir).dot(hit["normal"]), -1.0, 1.0)
 	var angle := rad_to_deg(acos(cosang))
 	out["angle"] = angle
-	if shell["type"] == "he":
+	var mech := GameData.mechanic(shell)
+	if mech == "he":
 		var res := GameData.resolve_he(shell, hit["plate"]["thick"], angle)
 		out["result"] = res["result"]
 		out["los"] = res["los"]
 		out["pen"] = res["pen"]
+	elif mech == "ce":
+		var res2 := GameData.probe_ce(shell, hit["plate"], angle)
+		out["result"] = res2["result"]
+		out["los"] = res2["los"]
+		out["pen"] = res2["pen"]
 	else:
-		var res := GameData.probe_ap(shell, hit["plate"], angle, flight)
-		out["result"] = res["result"]
-		out["los"] = res["los"]
-		out["pen"] = res["pen"]
+		var res3 := GameData.probe_ap(shell, hit["plate"], angle, flight)
+		out["result"] = res3["result"]
+		out["los"] = res3["los"]
+		out["pen"] = res3["pen"]
 	return out
 
 # ---------------------------------------------------------- damage effects ---
@@ -626,16 +857,18 @@ func speed_mult() -> float:
 	if not alive:
 		return 0.0
 	var m := 1.0
-	var eng: Dictionary = modules["engine"]
-	if eng["hp"] <= 0.0:
-		m *= 0.15
-	elif eng["hp"] < eng["max"] * 0.5:
-		m *= 0.6
-	if not crew["driver"]["alive"]:
-		m *= 0.45
-	elif crew["driver"]["injured"]:
-		m *= 0.75
-	if modules["transmission"]["hp"] <= 0.0:
+	if modules.has("engine"):
+		var eng: Dictionary = modules["engine"]
+		if eng["hp"] <= 0.0:
+			m *= 0.15
+		elif eng["hp"] < eng["max"] * 0.5:
+			m *= 0.6
+	if crew.has("driver"):
+		if not crew["driver"]["alive"]:
+			m *= 0.45
+		elif crew["driver"]["injured"]:
+			m *= 0.75
+	if modules.has("transmission") and modules["transmission"]["hp"] <= 0.0:
 		m *= 0.4
 	return m
 
@@ -643,9 +876,9 @@ func steer_mult() -> float:
 	if not alive:
 		return 0.0
 	var m := 1.0
-	if modules["transmission"]["hp"] <= 0.0:
+	if modules.has("transmission") and modules["transmission"]["hp"] <= 0.0:
 		m *= 0.3
-	if not crew["driver"]["alive"]:
+	if crew.has("driver") and not crew["driver"]["alive"]:
 		m *= 0.5
 	if modules["track_l"]["hp"] <= 0.0 and modules["track_r"]["hp"] <= 0.0:
 		m = 0.0
@@ -655,15 +888,17 @@ func traverse_mult() -> float:
 	if not alive:
 		return 0.0
 	var m := 1.0
-	var ring: Dictionary = modules["ring"]
-	if ring["hp"] <= 0.0:
-		m *= 0.15
-	elif ring["hp"] < ring["max"] * 0.5:
-		m *= 0.45
-	if not crew["gunner"]["alive"]:
-		m *= 0.1
-	elif crew["gunner"]["injured"]:
-		m *= 0.6
+	if modules.has("ring"):
+		var ring: Dictionary = modules["ring"]
+		if ring["hp"] <= 0.0:
+			m *= 0.15
+		elif ring["hp"] < ring["max"] * 0.5:
+			m *= 0.45
+	if crew.has("gunner"):
+		if not crew["gunner"]["alive"]:
+			m *= 0.1
+		elif crew["gunner"]["injured"]:
+			m *= 0.6
 	return m
 
 func throttle_ratio() -> float:
@@ -680,11 +915,13 @@ func physics_update(dt: float, world: Node3D) -> void:
 func _update_damage(dt: float) -> void:
 	if reload_left > 0.0:
 		reload_left = maxf(0.0, reload_left - dt)
+	if _mg_cd > 0.0:
+		_mg_cd = maxf(0.0, _mg_cd - dt)
 	dispersion = maxf(0.35, dispersion - dt * 1.4)
 	if not alive:
 		return
-	var repair_speed := 0.5 + 0.5 * (float(crew_alive_count()) / 4.0)
-	if not crew["commander"]["alive"]:
+	var repair_speed := 0.5 + 0.5 * (float(crew_alive_count()) / maxf(1.0, crew.size()))
+	if crew.has("commander") and not crew["commander"]["alive"]:
 		repair_speed *= 0.6
 	for id in modules:
 		var m: Dictionary = modules[id]
@@ -764,7 +1001,9 @@ func _update_driving(dt: float, world: Node3D) -> void:
 	ground_h = world.ground_height(new_pos.x, new_pos.z)
 	new_pos.y = ground_h
 	global_position = new_pos
-	model.spin_wheels(forward_speed, dt)
+	var spin_l := vel_l if modules["track_l"]["hp"] > 0.0 else 0.0
+	var spin_r := vel_r if modules["track_r"]["hp"] > 0.0 else 0.0
+	model.spin_wheels(forward_speed, dt, spin_l, spin_r)
 
 func _update_gun(dt: float) -> void:
 	var tm := traverse_mult()

@@ -13,6 +13,7 @@ var game: Node3D
 
 var root: Control
 var fire_btn: Button
+var mg_btn: Button
 var shell_btn: Button
 var reset_btn: Button
 var scope_btn: Button
@@ -49,6 +50,9 @@ func build() -> void:
 	fire_btn.button_up.connect(_fire_up)
 	shell_btn = _make_button("AP", Vector2(0.66, 0.82), Vector2(0.13, 0.16), 24)
 	shell_btn.pressed.connect(_shell_pressed)
+	mg_btn = _make_button("MG", Vector2(0.665, 0.63), Vector2(0.115, 0.14), 22)
+	mg_btn.pressed.connect(_mg_pressed)
+	mg_btn.visible = false
 	reset_btn = _make_button("RESET", Vector2(0.855, 0.03), Vector2(0.135, 0.075), 18)
 	reset_btn.pressed.connect(_reset_pressed)
 	scope_btn = _make_button("SCOPE", Vector2(0.845, 0.455), Vector2(0.14, 0.095), 22)
@@ -78,6 +82,10 @@ func _fire_up() -> void:
 func _shell_pressed() -> void:
 	if tank:
 		tank.on_hud_shell()
+
+func _mg_pressed() -> void:
+	if tank:
+		tank.try_fire_mg()
 
 func _scope_pressed() -> void:
 	if tank:
@@ -115,6 +123,8 @@ func _make_button(text: String, anchor: Vector2, size_frac: Vector2, font_size: 
 func _process(dt: float) -> void:
 	if fire_held and tank and game and game.state == game.STATE_BATTLE and tank.alive:
 		tank.attempt_fire()
+	if mg_btn:
+		mg_btn.visible = tank != null and not tank.mg_gun().is_empty() and tank.alive
 	if xray_time > 0.0:
 		xray_time -= dt
 	if not pip_active and pip_fade > 0.0:

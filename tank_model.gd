@@ -50,6 +50,13 @@ var _teeth_nodes: Array[Node3D] = []
 var _teeth_pos: Array[Vector3] = []
 var _teeth_ang: Array[float] = []
 
+## GLB driving gear: track meshes get their material UV-scrolled per side,
+## wheel meshes rotate around their axle.
+var _track_mats: Array = []
+var _wheels: Array = []
+var _scroll_l := 0.0
+var _scroll_r := 0.0
+
 static func _unit_meshes() -> void:
 	if _unit_box == null:
 		_unit_box = BoxMesh.new()
@@ -185,7 +192,32 @@ func _build_from_glb() -> bool:
 
 	_setup_glb_materials()
 	_setup_glb_anim()
+	_collect_tracks_and_wheels()
 	return true
+
+## Finds track and wheel meshes in the baked GLB by node name. Side is
+## guessed from left/right tokens in the name; unknown sides follow the
+## average track speed.
+func _collect_tracks_and_wheels() -> void:
+	_track_mats.clear()
+	_wheels.clear()
+	for mi: MeshInstance3D in _all_meshes(_glb_root):
+		var low := String(mi.name).to_lower()
+		var side := 0
+		for tok in low.replace("-", "_").replace(" ", "_").split("_", false):
+			if tok == "l" or tok == "left":
+				side = -1
+			elif tok == "r" or tok == "right":
+				side = 1
+		if low.contains("track") or low.contains("pedrail") or low.contains("caterpillar") or low.contains("chain"):
+			if mi.mesh == null:
+				continue
+			for i in mi.mesh.get_surface_count():
+				var m := mi.get_surface_override_material(i)
+				if m is StandardMaterial3D:
+					_track_mats.append({"mat": m, "side": side})
+		elif low.contains("wheel") or low.contains("roller"):
+			_wheels.append({"node": mi, "rest": mi.transform, "ang": 0.0, "side": side})
 
 ## Collects MeshInstance3D descendants of a pivot container, optionally
 ## skipping a whole subtree (the gun lives inside the turret container).
@@ -591,6 +623,7 @@ func _panther_turret() -> Node3D:
 	tur.name = "Turret"
 	tur.position = turret_pivot
 	add_child(tur)
+	_turret_node = tur
 	# Conical turret shell (narrower to the rear), flattened vertically.
 	_turret_shell(tur, Vector3(0, 0.52, -0.02), 1.04, 0.84, 2.25, 16, 0.46, turret_mat)
 	# Turret ring.
@@ -724,6 +757,7 @@ func _t34_turret() -> Node3D:
 	tur.name = "Turret"
 	tur.position = turret_pivot
 	add_child(tur)
+	_turret_node = tur
 	# Hexagonal cast turret, wider at the rear with the characteristic overhang.
 	_turret_shell(tur, Vector3(0, 0.50, -0.12), 0.94, 1.14, 2.05, 6, 0.44, turret_mat, PI / 6.0)
 	_pcyl(tur, Vector3(0, 0.03, -0.12), 1.18, 0.10, hull_dark_mat, Vector3.UP)
@@ -757,7 +791,7 @@ func _build_gun(base: Vector3, _unused: float) -> void:
 	_turret_node.add_child(gun)
 	_gun_base = base
 	gun.position = base
-	var g: Dictionary = GameData.GUNS[data["gun"]]
+	var g: Dictionary = GameData.gun_entry(data["gun"])
 	var bd: float = g["barrel_d"]
 	var barrel_l: float = g["length"]
 	_pbox(gun, Vector3(0, 0, 0.20), Vector3(0.55, 0.42, 0.55), Vector3.ZERO, hull_dark_mat)
@@ -778,7 +812,7 @@ func _build_gun(base: Vector3, _unused: float) -> void:
 	_pcyl(gun, Vector3(0.24, 0.04, 0.55), 0.035, 0.55, hull_dark_mat, Vector3.FORWARD)
 	_muzzle = Node3D.new()
 	_muzzle.name = "Muzzle"
-	_muzzle.position = Vector3(0, 0, barrel_l + g["muzzle_offset"])
+	_muzzle.position = Vector3(0, 0, barrel_l + g.get("muzzle_offset", 0.3))
 	gun.add_child(_muzzle)
 	_gun_pivot = gun
 
@@ -801,7 +835,14 @@ func fire_feedback(power: float) -> void:
 
 ## GLB path: drive the imported skinned track animations. Fallback path:
 ## spin the visible sprocket teeth (wheels are smooth discs, not worth it).
-func spin_wheels(speed: float, dt: float) -> void:
+## Drives the visual gear. `speed` is the hull speed; `speed_l`/`speed_r`
+## the per-side track speeds (so pivot turns and a destroyed track read
+## correctly). Defaults keep the old single-speed call working.
+func spin_wheels(speed: float, dt: float, speed_l := INF, speed_r := INF) -> void:
+	if speed_l == INF:
+		speed_l = speed
+	if speed_r == INF:
+		speed_r = speed
 	if _anim != null and _anim_fwd != "":
 		if absf(speed) < 0.3:
 			if _anim.is_playing():
@@ -814,8 +855,20 @@ func spin_wheels(speed: float, dt: float) -> void:
 			_anim.play(clip)
 		_anim.speed_scale = clampf(absf(speed) / 2.2, 0.4, 2.5)
 		return
-	if absf(speed) < 0.01:
+	if not _track_mats.is_empty():
+		_scroll_l = wrapf(_scroll_l + speed_l * dt, -64.0, 64.0)
+		_scroll_r = wrapf(_scroll_r + speed_r * dt, -64.0, 64.0)
+		for e in _track_mats:
+			var m: StandardMaterial3D = e["mat"]
+			var s: float = _scroll_l if e["side"] <= 0 else _scroll_r
+			m.uv1_offset.x = s / 0.16
+	for w in _wheels:
+		var side_speed: float = speed_l if w["side"] <= 0 else speed_r
+		w["ang"] += side_speed * dt / 0.34
+		w["node"].transform = w["rest"] * Transform3D(Basis(Vector3(1, 0, 0), w["ang"]), Vector3.ZERO)
+	var avg := (speed_l + speed_r) * 0.5
+	if absf(avg) < 0.01:
 		return
 	for i in _teeth_nodes.size():
-		_teeth_ang[i] += speed * dt / 0.42
+		_teeth_ang[i] += avg * dt / 0.42
 		_teeth_nodes[i].transform = Transform3D(Basis(Vector3(1, 0, 0), _teeth_ang[i]), _teeth_pos[i])

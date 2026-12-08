@@ -111,6 +111,7 @@ func _ready() -> void:
 		target.knocked_out.connect(_on_target_killed)
 		player.knocked_out.connect(_on_player_killed)
 		player.shell_toggled.connect(_on_shell_toggled)
+		player.mg_fired.connect(_on_mg_fired)
 
 	apply_video_settings()
 	_place_tanks()
@@ -470,6 +471,10 @@ func on_player_fired() -> void:
 func _on_player_fired_signal() -> void:
 	on_player_fired()
 
+func _on_mg_fired(pos: Vector3) -> void:
+	Effects.muzzle_flash(self, pos, player.gun_dir(), 0.35)
+	audio.play("shot", pos, -10.0, randf_range(1.5, 1.7))
+
 func _update_shells(dt: float) -> void:
 	var tanks: Array = [player, target]
 	for i in range(shells.size() - 1, -1, -1):
@@ -553,6 +558,10 @@ func _resolve_tank_hit(s: Shell, hit: Dictionary, dir: Vector3) -> void:
 			Effects.armor_chips(self, point, normal)
 			audio.play("pen", point, 0.0, randf_range(0.95, 1.05))
 			world.spawn_decal(point, normal, 0.5, Color(0.1, 0.1, 0.1, 0.7))
+		"era", "slat":
+			Effects.explosion(self, point, 0.55)
+			Effects.impact_sparks(self, point, normal)
+			audio.play("explosion", point, -4.0, randf_range(1.1, 1.3))
 		"ric":
 			Effects.impact_sparks(self, point, normal)
 			audio.play("ricochet", point, 1.0, randf_range(0.9, 1.15))
@@ -563,6 +572,9 @@ func _resolve_tank_hit(s: Shell, hit: Dictionary, dir: Vector3) -> void:
 	if report["detonation"]:
 		Effects.big_detonation(self, victim.global_position + Vector3(0, 1.5, 0))
 		audio.play("ammo_det", victim.global_position, 4.0)
+	elif report.get("blowout", false):
+		Effects.explosion(self, victim.global_position + Vector3(0, 2.2, 0), 1.3)
+		audio.play("explosion", victim.global_position, -2.0)
 	if report.get("fire", false):
 		audio.play("fire_loop", victim.global_position, -2.0)
 
@@ -695,7 +707,13 @@ func _report_hit(report: Dictionary) -> void:
 			hud.add_popup("NON-PENETRATION", Color(0.75, 0.75, 0.7))
 		"blast":
 			hud.add_popup("BLAST DAMAGE", Color(0.95, 0.7, 0.3))
+		"era":
+			hud.add_popup("ERA ABSORBED THE JET", Color(1.0, 0.75, 0.3))
+		"slat":
+			hud.add_popup("SLAT ARMOR FUSED THE CHARGE", Color(1.0, 0.75, 0.3))
 	for m in report["modules"]:
+		if m.get("to", "damaged") == m.get("from", "ok"):
+			continue
 		var mod: Dictionary = report["tank"].modules[m["id"]]
 		var dead: bool = mod["hp"] <= 0.0
 		var label: String = String(mod["name"]).to_upper()
@@ -708,6 +726,8 @@ func _report_hit(report: Dictionary) -> void:
 			hud.add_popup("CREW WOUNDED: " + nm, Color(0.95, 0.6, 0.25))
 	if report.get("fire", false):
 		hud.add_popup("FIRE!", Color(1.0, 0.45, 0.2))
+	if report.get("blowout", false):
+		hud.add_popup("AMMO BLOWOUT PANELS VENTED", Color(1.0, 0.75, 0.3), 3.0)
 	if report["detonation"]:
 		hud.add_popup("AMMO RACK DETONATED", Color(1.0, 0.3, 0.2), 3.2)
 

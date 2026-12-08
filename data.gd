@@ -5,12 +5,62 @@ class_name GameData
 ## with a dedicated game mode. Tank/gun/shell entries will be rebuilt from
 ## those models using the same Vehicle -> Tank_Turret -> Tank_Gun GLB
 ## convention, metric scale, barrel along -X.
+## Modern-warfare schema (applies to every tank added to the tech trees):
+##   Shell "mechanic": "ke" (APFSDS long rod), "ce" (HEAT / ATGM shaped
+##   charge), "he" (high explosive). Legacy "type" strings still route:
+##   heat/atgm -> ce, he -> he, everything else -> ke.
+##   Gun "kind": "cannon" (main gun), "mg" (machine gun, fires rapid small
+##   shells), "launcher" (rocket/missile launcher, fires ATGM shells).
+##   Tank optional "addon_armor": array of boxes in tank space
+##   ({"id", "type": "era"|"skirt"|"slat", "label", "thick",
+##     "pos", "size", "turret": bool}). ERA blocks are one-shot vs CE;
+##   skirts punish shaped charges; slat cages can pre-detonate them.
+##   Tank optional "mg": {"gun": <gun id>} gives the tank a working coax
+##   machine gun (HUD MG button). Modern crews may omit the loader
+##   (autoloader) and may flag the ammo rack with "blowout": true.
+##   Tech trees: "nation" + "level" (1 = weakest). TREES maps nation ->
+##   ordered tank ids, weakest to strongest.
 ## The ballistics helpers below are roster-independent and stay.
 
 const GRID_MINOR := 10.0
 const GRID_MAJOR := 50.0
 
 const TANK_ORDER: Array[String] = []
+
+## Nation -> ordered tank ids (weakest to strongest). Filled when the
+## modern tanks are baked in.
+const TREES := {}
+
+## Runtime-registered tanks (used by test rigs only, never in the shipped
+## roster).
+static var extra_tanks := {}
+static var extra_guns := {}
+static var extra_shells := {}
+
+static func tank_entry(id: String) -> Dictionary:
+	if TANKS.has(id):
+		return TANKS[id]
+	return extra_tanks.get(id, {})
+
+static func gun_entry(id: String) -> Dictionary:
+	if GUNS.has(id):
+		return GUNS[id]
+	return extra_guns.get(id, {})
+
+static func shell_entry(id: String) -> Dictionary:
+	if SHELLS.has(id):
+		return SHELLS[id]
+	return extra_shells.get(id, {})
+
+static func register_test_content(guns: Dictionary, shells: Dictionary) -> void:
+	extra_guns.merge(guns, true)
+	extra_shells.merge(shells, true)
+
+static func has_tank(id: String) -> bool:
+	return TANKS.has(id) or extra_tanks.has(id)
+
+static func register_test_tank(id: String, entry: Dictionary) -> void:
+	extra_tanks[id] = entry
 
 # ------------------------------------------------------------------ shells ---
 
@@ -116,3 +166,46 @@ static func ray_box_t(origin: Vector3, dir: Vector3, center: Vector3, size: Vect
 	if span.x > 0.0:
 		return span.x
 	return 0.0
+
+# ------------------------------------------------------- modern mechanics ---
+
+## Shell mechanic class: "ke" (long-rod APFSDS), "ce" (shaped charge),
+## "he" (high explosive). Derived from "mechanic" or the legacy "type".
+static func mechanic(shell: Dictionary) -> String:
+	var m: String = shell.get("mechanic", "")
+	if m == "ke" or m == "ce" or m == "he":
+		return m
+	var t: String = shell.get("type", "ap")
+	if t == "heat" or t == "atgm":
+		return "ce"
+	if t == "he":
+		return "he"
+	return "ke"
+
+## Flat penetration of a shaped charge (no range decay, no overmatch).
+static func ce_pen(shell: Dictionary) -> float:
+	return shell.get("pen", shell.get("pen_10m", 0.0))
+
+## Resolve a chemical-energy (HEAT / ATGM) impact against one plate.
+## The jet does not ricochet like a kinetic round; it simply loses power
+## with obliquity (LOS only) and fails below ~80 deg.
+static func resolve_ce(shell: Dictionary, plate: Dictionary, angle_deg: float, rng: RandomNumberGenerator) -> Dictionary:
+	var thick: float = plate["thick"]
+	var los := thick / maxf(0.12, cos(deg_to_rad(maxf(0.0, angle_deg))))
+	var pen := ce_pen(shell) * (1.0 + rng.randf_range(-shell.get("roll", 0.03), shell.get("roll", 0.03)))
+	if angle_deg > 80.0:
+		return {"result": "ric", "angle": angle_deg, "los": los, "pen_roll": pen}
+	if pen >= los:
+		return {"result": "pen", "angle": angle_deg, "los": los, "pen_roll": pen}
+	return {"result": "nonpen", "angle": angle_deg, "los": los, "pen_roll": pen}
+
+## Deterministic CE probe (no dice): used by the aiming indicator.
+static func probe_ce(shell: Dictionary, plate: Dictionary, angle_deg: float) -> Dictionary:
+	var thick: float = plate["thick"]
+	var los := thick / maxf(0.12, cos(deg_to_rad(maxf(0.0, angle_deg))))
+	var pen := ce_pen(shell)
+	if pen >= los * 1.08:
+		return {"result": "pen", "los": los, "pen": pen}
+	if pen >= los * 0.92:
+		return {"result": "marg", "los": los, "pen": pen}
+	return {"result": "nonpen", "los": los, "pen": pen}

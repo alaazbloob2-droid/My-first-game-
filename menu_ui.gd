@@ -17,6 +17,8 @@ var _card_gun: Label
 var _card_armor: Label
 var _card_tier: Label
 var _card_lock: Label
+var _nation := ""
+var _nation_btns := {}
 var _stat_bars := {}
 var _battle_btn: Button
 
@@ -110,6 +112,15 @@ func _build_garage(root: Control) -> void:
 	_label(root, "P A N Z E R W A G E N", Vector2(0, 26), 46, Color(0.92, 0.93, 0.88), true)
 	_label(root, "A R M O R   -   C R E W   -   S T E E L", Vector2(0, 84), 15, COL_GOLD, true)
 
+	var tx := 24.0
+	for nation in GameData.TREES:
+		var w: float = maxf(110.0, 44.0 + 11.0 * String(nation).length())
+		var tb := _button(root, String(nation).to_upper(), Vector2(tx, 112), Vector2(w, 38), 14)
+		var captured: String = nation
+		tb.pressed.connect(func(): _select_nation(captured))
+		_nation_btns[nation] = tb
+		tx += w + 10.0
+
 	var card := _panel(root, Rect2(Vector2(24, 150), Vector2(360, 300)))
 	card.name = "TankCard"
 	_card_tier = _label(card, "", Vector2(20, 14), 15, COL_GOLD)
@@ -172,17 +183,53 @@ func _build_garage(root: Control) -> void:
 	ver.anchor_bottom = 1.0
 
 func _cycle_tank(dir: int) -> void:
-	if GameData.TANK_ORDER.is_empty():
+	var ids := _tree_ids()
+	if ids.is_empty():
 		return
-	_tank_index = wrapi(_tank_index + dir, 0, GameData.TANK_ORDER.size())
+	_tank_index = wrapi(_tank_index + dir, 0, ids.size())
 	refresh_garage()
+
+## Tank ids of the selected nation's tech tree, weakest (level 1) first.
+func _tree_ids() -> Array:
+	if GameData.TREES.is_empty():
+		return GameData.TANK_ORDER.duplicate()
+	if _nation == "" or not GameData.TREES.has(_nation):
+		_nation = GameData.TREES.keys()[0]
+	var ids: Array = (GameData.TREES[_nation] as Array).duplicate()
+	ids.sort_custom(func(a, b):
+		var da: Dictionary = GameData.tank_entry(a)
+		var db: Dictionary = GameData.tank_entry(b)
+		var la: int = int(da.get("level", da.get("tier", 0)))
+		var lb: int = int(db.get("level", db.get("tier", 0)))
+		return la < lb)
+	return ids
+
+func _select_nation(nation: String) -> void:
+	_nation = nation
+	_tank_index = 0
+	refresh_garage()
+
+func _refresh_tabs() -> void:
+	for nation in _nation_btns:
+		var b: Button = _nation_btns[nation]
+		var active: bool = nation == _nation
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.55, 0.42, 0.16, 0.95) if active else Color(0.16, 0.2, 0.15, 0.95)
+		sb.border_color = COL_GOLD if active else COL_LINE
+		sb.set_border_width_all(2)
+		sb.set_corner_radius_all(10)
+		b.add_theme_stylebox_override("normal", sb)
+		b.add_theme_stylebox_override("hover", sb)
+		b.add_theme_stylebox_override("pressed", sb)
 
 ## Rebuilds the garage card for the currently shown tank and applies the
 ## unlock state. Selecting a locked tank only previews it.
 func refresh_garage() -> void:
 	if game == null:
 		return
-	if GameData.TANK_ORDER.is_empty():
+	var ids := _tree_ids()
+	_refresh_tabs()
+	if ids.is_empty():
 		_card_tier.text = "GARAGE"
 		_card_title.text = "NO TANKS YET"
 		_card_sub.text = "ROSTER CLEARED  -  MODERN TANKS INCOMING"
@@ -194,21 +241,27 @@ func refresh_garage() -> void:
 		_card_lock.visible = false
 		_battle_btn.disabled = true
 		return
-	var id: String = GameData.TANK_ORDER[_tank_index]
-	var data: Dictionary = GameData.TANKS[id]
+	if _tank_index >= ids.size():
+		_tank_index = 0
+	var id: String = ids[_tank_index]
+	var data: Dictionary = GameData.tank_entry(id)
 	var wins: int = game.settings.wins if game.settings != null else 0
 	var needed: int = int(data.get("unlock_wins", 0))
 	var locked := wins < needed
 	var selected: String = game.settings.player_tank
-	var idx: int = GameData.TANK_ORDER.find(selected)
+	var idx: int = ids.find(selected)
 	if idx >= 0 and id == selected:
 		_tank_index = idx
-	_card_tier.text = "TIER %d" % data["tier"]
+	_card_tier.text = "LEVEL %d" % int(data.get("level", data.get("tier", 1)))
 	_card_title.text = String(data["name"])
 	_card_sub.text = "%s  -  %s" % [data["role"], data["nation"]]
 	_card_desc.text = String(data["desc"])
-	var guns: Dictionary = GameData.GUNS[data["gun"]]
-	_card_gun.text = "ARMAMENT: %s" % guns["name"]
+	var guns: Dictionary = GameData.gun_entry(data["gun"])
+	var arm: String = String(guns["name"])
+	var mgd: Dictionary = data.get("mg", {})
+	if not mgd.is_empty() and GameData.GUNS.has(mgd.get("gun", "")):
+		arm += "  +  " + String(GameData.gun_entry(mgd["gun"])["name"])
+	_card_gun.text = "ARMAMENT: %s" % arm
 	_card_armor.text = "ARMOR: %d / %d mm  -  TOP SPEED: %d km/h" % [data["plates"][1]["thick"], data["turret_plates"][0]["thick"], int(data["max_speed"] * 3.6)]
 	var stats: Dictionary = data["stats"]
 	for key in _stat_bars:
@@ -226,10 +279,13 @@ func refresh_garage() -> void:
 		_battle_btn.disabled = false
 
 func _select_current() -> void:
-	if GameData.TANK_ORDER.is_empty():
+	var ids := _tree_ids()
+	if ids.is_empty():
 		return
-	var id: String = GameData.TANK_ORDER[_tank_index]
-	var data: Dictionary = GameData.TANKS[id]
+	if _tank_index >= ids.size():
+		_tank_index = 0
+	var id: String = ids[_tank_index]
+	var data: Dictionary = GameData.tank_entry(id)
 	var wins: int = game.settings.wins if game.settings != null else 0
 	if wins < int(data.get("unlock_wins", 0)):
 		return

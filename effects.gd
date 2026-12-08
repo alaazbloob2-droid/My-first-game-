@@ -14,9 +14,10 @@ static func make_smoke(scale_f: float) -> CPUParticles3D:
 	p.amount = int(24 * scale_f)
 	p.lifetime = 2.4
 	p.preprocess = 0.5
-	p.mesh = BoxMesh.new()
-	(p.mesh as BoxMesh).size = Vector3(0.5, 0.5, 0.5) * scale_f
-	p.mesh.surface_set_material(0, _flat_mat(Color(0.12, 0.12, 0.12, 0.55)))
+	var smoke_mesh := BoxMesh.new()
+	smoke_mesh.size = Vector3(0.5, 0.5, 0.5) * scale_f
+	smoke_mesh.material = _flat_mat(Color(0.12, 0.12, 0.12, 0.55))
+	p.mesh = smoke_mesh
 	p.direction = Vector3(0, 1, 0)
 	p.spread = 14.0
 	p.gravity = Vector3(0, 0.6, 0)
@@ -32,13 +33,14 @@ static func make_fire(scale_f: float) -> CPUParticles3D:
 	var p := CPUParticles3D.new()
 	p.amount = int(20 * scale_f)
 	p.lifetime = 0.7
-	p.mesh = BoxMesh.new()
-	(p.mesh as BoxMesh).size = Vector3(0.22, 0.35, 0.22) * scale_f
+	var fire_mesh := BoxMesh.new()
+	fire_mesh.size = Vector3(0.22, 0.35, 0.22) * scale_f
 	var m := _flat_mat(Color(1.0, 0.45, 0.1, 0.85))
 	m.emission_enabled = true
 	m.emission = Color(1.0, 0.4, 0.05)
 	m.emission_energy_multiplier = 1.4
-	p.mesh.surface_set_material(0, m)
+	fire_mesh.material = m
+	p.mesh = fire_mesh
 	p.direction = Vector3(0, 1, 0)
 	p.spread = 22.0
 	p.gravity = Vector3(0, 2.2, 0)
@@ -56,9 +58,10 @@ static func one_shot_burst(parent: Node3D, pos: Vector3, color: Color, count: in
 	p.lifetime = life
 	p.one_shot = true
 	p.explosiveness = 0.95
-	p.mesh = BoxMesh.new()
-	(p.mesh as BoxMesh).size = size
-	p.mesh.surface_set_material(0, _flat_mat(color))
+	var burst_mesh := BoxMesh.new()
+	burst_mesh.size = size
+	burst_mesh.material = _flat_mat(color)
+	p.mesh = burst_mesh
 	p.direction = Vector3(0, 1, 0)
 	p.spread = 180.0
 	p.gravity = gravity

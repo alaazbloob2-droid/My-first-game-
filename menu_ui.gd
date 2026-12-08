@@ -199,7 +199,7 @@ func _build_settings(root: Control) -> void:
 	sens.position = Vector2(140, y)
 	sens.size = Vector2(380, 24)
 	sens.min_value = 0.4
-	sens.max_value = 2.0
+	sens.max_value = 2.5
 	sens.step = 0.05
 	sens.value = s.aim_sensitivity
 	sens.value_changed.connect(func(v):

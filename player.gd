@@ -4,7 +4,7 @@ extends Tank
 ## FIRE button and shell toggle come from the HUD. Keyboard/mouse also works.
 
 const JOY_RADIUS := 130.0
-const AIM_SENS := 0.0042
+const AIM_SENS := 0.011
 
 var joy_touch := -1
 var joy_origin := Vector2.ZERO
@@ -38,7 +38,7 @@ func handle_touch_input(event: InputEvent) -> void:
 			if aim_touches.size() == 2:
 				_update_pinch(d.position)
 			else:
-				var sens: float = AIM_SENS * (0.35 + 0.65 * rig.target_dist / CameraRig.DIST_MAX)
+				var sens: float = AIM_SENS * (0.55 + 0.45 * rig.target_dist / CameraRig.DIST_MAX) * game.settings.aim_sensitivity
 				rig.add_aim((d.position.x - prev.x) * sens, (d.position.y - prev.y) * sens, game.settings.invert_y)
 
 func _touch_down(index: int, pos: Vector2) -> void:

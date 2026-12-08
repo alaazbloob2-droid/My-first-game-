@@ -11,8 +11,8 @@ var cam: Camera3D
 var _cur_pos := Vector3.ZERO
 var _initialized := false
 
-const PITCH_MIN := -18.0
-const PITCH_MAX := 38.0
+const PITCH_MIN := -9.0
+const PITCH_MAX := 21.0
 const DIST_MIN := 5.0
 const DIST_MAX := 24.0
 

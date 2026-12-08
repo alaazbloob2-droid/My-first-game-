@@ -144,6 +144,7 @@ func _uitest() -> void:
 	joy_d.position = Vector2(200, 380) * vscale
 	Input.parse_input_event(joy_d)
 	await get_tree().process_frame
+	await get_tree().process_frame
 	print("UITEST: joystick touch=", player.joy_touch, " vec=", player.joy_vec, " throttle=", player.throttle_in)
 
 	var fr := hud.fire_btn.get_global_rect()

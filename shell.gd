@@ -33,13 +33,14 @@ func setup(def: Dictionary, pos: Vector3, velocity: Vector3, owner_tank: Tank) -
 	trail = CPUParticles3D.new()
 	trail.amount = 14
 	trail.lifetime = 0.45
-	trail.mesh = BoxMesh.new()
-	(trail.mesh as BoxMesh).size = Vector3(0.06, 0.06, 0.06)
+	var trail_mesh := BoxMesh.new()
+	trail_mesh.size = Vector3(0.06, 0.06, 0.06)
 	var tmat := StandardMaterial3D.new()
 	tmat.albedo_color = Color(0.85, 0.83, 0.78, 0.5)
 	tmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	tmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	trail.mesh.surface_set_material(0, tmat)
+	trail_mesh.material = tmat
+	trail.mesh = trail_mesh
 	trail.direction = Vector3.ZERO
 	trail.spread = 2.0
 	trail.gravity = Vector3.ZERO

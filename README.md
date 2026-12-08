@@ -35,8 +35,8 @@ Every tank is plates + modules + crew. There is no HP bar anywhere.
 ## The v0.1 test range
 
 Flat grid floor with ramps, concrete blocks, breakable fences, target boards
-and a watchtower. Your **PW-5 "Grauwolf"** (47mm gun) against an idle
-**KT-6 "Maulwurf"**. RESET respawns the target and repairs your tank.
+and a watchtower. Your **Panther Ausf. G** (7.5 cm KwK 42 L/70) against an
+idle **T-34-85**. RESET respawns the target and repairs your tank.
 
 ## Controls (touch)
 

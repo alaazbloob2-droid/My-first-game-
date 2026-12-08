@@ -24,6 +24,11 @@ var xray_time := 0.0
 var hit_flash := 0.0
 var fire_held := false
 var fps := 0.0
+var pen_info := {"show": false}
+var pip_box: SubViewportContainer
+var pip_view: SubViewport
+var pip_active := false
+var pip_fade := 0.0
 
 const COL_OK := Color(0.55, 0.85, 0.5)
 const COL_DMG := Color(0.95, 0.8, 0.25)
@@ -46,10 +51,23 @@ func build() -> void:
 	shell_btn.pressed.connect(_shell_pressed)
 	reset_btn = _make_button("RESET", Vector2(0.855, 0.03), Vector2(0.135, 0.075), 18)
 	reset_btn.pressed.connect(_reset_pressed)
-	scope_btn = _make_button("SCOPE", Vector2(0.855, 0.115), Vector2(0.135, 0.075), 18)
+	scope_btn = _make_button("SCOPE", Vector2(0.845, 0.455), Vector2(0.14, 0.095), 22)
 	scope_btn.pressed.connect(_scope_pressed)
 	pause_btn = _make_button("| |", Vector2(0.02, 0.03), Vector2(0.10, 0.075), 20)
 	pause_btn.pressed.connect(func(): menu_requested.emit())
+
+	pip_box = SubViewportContainer.new()
+	pip_box.stretch = true
+	pip_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pip_box.anchor_left = 0.70
+	pip_box.anchor_top = 0.115
+	pip_box.anchor_right = 0.99
+	pip_box.anchor_bottom = 0.325
+	pip_box.visible = false
+	root.add_child(pip_box)
+	pip_view = SubViewport.new()
+	pip_view.handle_input_locally = false
+	pip_box.add_child(pip_view)
 
 func _fire_down() -> void:
 	fire_held = true
@@ -99,6 +117,8 @@ func _process(dt: float) -> void:
 		tank.attempt_fire()
 	if xray_time > 0.0:
 		xray_time -= dt
+	if not pip_active and pip_fade > 0.0:
+		pip_fade -= dt
 	if hit_flash > 0.0:
 		hit_flash -= dt * 2.0
 	for i in range(popups.size() - 1, -1, -1):
@@ -118,6 +138,11 @@ func show_xray(info: Dictionary) -> void:
 	xray_data = info
 	xray_time = 3.2
 
+func show_pip(on: bool) -> void:
+	pip_active = on
+	pip_box.visible = on
+	pip_fade = 0.35 if on else 0.0
+
 func _font(_sz: int) -> Font:
 	return ThemeDB.fallback_font
 
@@ -135,6 +160,8 @@ func _on_draw() -> void:
 		_draw_popups(vp)
 		if game.settings.xray_replays:
 			_draw_xray(vp)
+		if pip_box and pip_box.visible:
+			_draw_pip_frame(vp)
 		var rig := rig_ref()
 		if rig and rig.scoped:
 			_draw_scope(vp)
@@ -168,6 +195,7 @@ func _draw_crosshair(vp: Vector2) -> void:
 	root.draw_arc(gun_screen, r, PI - 0.6, PI + 0.6, 6, col, 2.0)
 	root.draw_line(gun_screen + Vector2(-4, 0), gun_screen + Vector2(4, 0), col, 1.6)
 	root.draw_line(gun_screen + Vector2(0, -4), gun_screen + Vector2(0, 4), col, 1.6)
+	_draw_pen_indicator(vp, gun_screen)
 
 	if tank.reload_fraction() < 1.0:
 		var frac := tank.reload_fraction()
@@ -175,6 +203,39 @@ func _draw_crosshair(vp: Vector2) -> void:
 	var shell_short: String = tank.current_shell()["short"]
 	root.draw_string(_font(15), gun_screen + Vector2(r + 12, -8), shell_short, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, COL_HUD_DIM)
 	root.draw_string(_font(14), gun_screen + Vector2(r + 12, 10), "EL %+0.1f" % tank.gun_pitch, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, COL_HUD_DIM)
+
+## War Thunder style live penetration readout at the aim point: green = pen,
+## orange = marginal, red = bounce / no pen. Values are deterministic.
+func _draw_pen_indicator(vp: Vector2, gun_screen: Vector2) -> void:
+	if not pen_info.get("show", false) or tank == null or not tank.alive:
+		return
+	var res: String = pen_info.get("result", "none")
+	var col := COL_OK
+	var word := "PENETRATION"
+	match res:
+		"pen":
+			col = COL_OK
+			word = "PEN"
+		"marg":
+			col = Color(0.95, 0.75, 0.25)
+			word = "MARGINAL"
+		"nonpen":
+			col = COL_DEAD
+			word = "NO PEN"
+		"ric":
+			col = Color(0.55, 0.75, 1.0)
+			word = "RICOCHET"
+		_:
+			return
+	var a := 0.85
+	col.a = a
+	var base := gun_screen + Vector2(-38.0, -6)
+	root.draw_string(_font(16), base - root.get_theme_default_font().get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 16), word, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, col)
+	var los_mm: float = pen_info.get("los", 0.0)
+	var pen_mm: float = pen_info.get("pen", 0.0)
+	var ang: float = pen_info.get("angle", 0.0)
+	var detail := "%0.0fmm @ %0.0f deg | pen %0.0fmm" % [los_mm, ang, pen_mm]
+	root.draw_string(_font(12), base - root.get_theme_default_font().get_string_size(detail, HORIZONTAL_ALIGNMENT_LEFT, -1, 12) + Vector2(0, 14), detail, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(col.r, col.g, col.b, 0.75))
 
 func _draw_compass(vp: Vector2) -> void:
 	var rig := rig_ref()
@@ -319,6 +380,13 @@ func _draw_scope(vp: Vector2) -> void:
 	root.draw_line(c + Vector2(r * 0.22, r * 0.66), c + Vector2(r * 0.22, r * 0.58), Color(0.85, 0.4, 0.2, 0.9), 2.0)
 	root.draw_circle(c, 1.6, Color(0.9, 0.3, 0.2, 0.95))
 	root.draw_string(_font(13), c + Vector2(-len, -8), "4.0x", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.55, 0.6, 0.5, 0.7))
+
+func _draw_pip_frame(vp: Vector2) -> void:
+	var rect := Rect2(pip_box.get_global_rect())
+	var a := 1.0 if pip_active else clampf(pip_fade / 0.35, 0.0, 1.0)
+	root.draw_rect(rect.grow(4.0), Color(0.05, 0.07, 0.05, 0.75 * a))
+	root.draw_rect(rect.grow(4.0), Color(COL_HUD.r, COL_HUD.g, COL_HUD.b, 0.5 * a), false, 2.0)
+	root.draw_string(_font(13), rect.position + Vector2(4, -6), "HIT CAM", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(COL_HUD.r, COL_HUD.g, COL_HUD.b, 0.8 * a))
 
 func _draw_popups(vp: Vector2) -> void:
 	var y := vp.y * 0.34

@@ -313,14 +313,17 @@ func _build_turret() -> Node3D:
 	gun.position = _gun_base
 	var g: Dictionary = GameData.GUNS[data["gun"]]
 	var bd: float = g["barrel_d"]
+	var barrel_l: float = g["length"]
 	_pbox(gun, Vector3(0, 0, 0.36), Vector3(0.98, 0.60, 0.34), Vector3.ZERO, turret_mat)
 	_pbox(gun, Vector3(0, -0.02, -0.05), Vector3(0.42, 0.44, 0.72), Vector3.ZERO, dark_mat)
 	_pcyl(gun, Vector3(0, 0, 0.55), bd * 1.9, 0.5, barrel_mat, Vector3.FORWARD)
-	_pcyl(gun, Vector3(0, 0, 1.05), bd * 1.18, 1.05, barrel_mat, Vector3.FORWARD)
-	_pcyl(gun, Vector3(0, 0, 1.72), bd * 1.28, 0.42, barrel_mat, Vector3.FORWARD)
-	_pcyl(gun, Vector3(0, 0, 2.45), bd, 1.35, barrel_mat, Vector3.FORWARD)
-	_pcyl(gun, Vector3(0, 0, g["length"] - 0.30), bd * 1.55, 0.32, barrel_mat, Vector3.FORWARD)
-	_pcyl(gun, Vector3(0, 0, g["length"] - 0.10), bd * 1.3, 0.12, dark_mat, Vector3.FORWARD)
+	var mid_a := 0.80
+	var mid_b := barrel_l - 0.44
+	var mid_len := mid_b - mid_a
+	if mid_len > 0.02:
+		_pcyl(gun, Vector3(0, 0, mid_a + mid_len * 0.5), bd * 1.12, mid_len, barrel_mat, Vector3.FORWARD)
+	_pcyl(gun, Vector3(0, 0, barrel_l - 0.28), bd * 1.5, 0.32, barrel_mat, Vector3.FORWARD)
+	_pcyl(gun, Vector3(0, 0, barrel_l - 0.06), bd * 1.28, 0.14, dark_mat, Vector3.FORWARD)
 	_pcyl(gun, Vector3(0.28, 0.06, 0.75), 0.03, 0.5, dark_mat, Vector3.FORWARD)
 	_muzzle = Node3D.new()
 	_muzzle.name = "Muzzle"

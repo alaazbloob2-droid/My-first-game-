@@ -98,7 +98,7 @@ func setup(id: String, player: bool) -> void:
 	fire_emitter.emitting = false
 	add_child(fire_emitter)
 
-	_blob = Effects.make_blob_shadow(3.4, 6.4)
+	_blob = Effects.make_blob_shadow(data["hull"]["width"] + 0.5, data["hull"]["length"] + 0.8)
 	add_child(_blob)
 
 func crew_alive_count() -> int:
@@ -239,7 +239,7 @@ func resolve_impact(shell: Dictionary, hit: Dictionary, shell_dir: Vector3) -> D
 	var cosang := clampf((-shell_dir).dot(hit["normal"]), -1.0, 1.0)
 	var angle := rad_to_deg(acos(cosang))
 	if shell["type"] == "he":
-		_resolve_he(shell, hit, info, local_hit, trace_xz)
+		_resolve_he(shell, hit, info, shell_dir, local_hit, trace_xz)
 	else:
 		_resolve_ap(shell, hit, info, angle, shell_dir, local_hit, trace_xz)
 	_finish_impact(info)
@@ -317,20 +317,40 @@ func _shatter_splash(entry: Vector3, shell_dir: Vector3, dmg: float, hit_ids: Di
 		if cp_local.distance_to(mid_local) < 2.2 and rng.randf() < 0.30:
 			_injure_crew(id, rng.randf() < 0.30, info)
 
-func _resolve_he(shell: Dictionary, hit: Dictionary, info: Dictionary, local_hit: Vector3, trace_xz: Vector2) -> void:
-	var los := GameData.los_thickness(hit["plate"]["thick"], 0.0, 0.0, shell["caliber"])
-	info["los"] = los
-	if shell["pen"] >= los:
+func _resolve_he(shell: Dictionary, hit: Dictionary, info: Dictionary, shell_dir: Vector3, local_hit: Vector3, trace_xz: Vector2) -> void:
+	var cosang := clampf((-shell_dir).dot(hit["normal"]), -1.0, 1.0)
+	var angle := rad_to_deg(acos(cosang))
+	info["angle"] = angle
+	var res := GameData.resolve_he(shell, hit["plate"]["thick"], angle)
+	info["los"] = res["los"]
+	info["pen_roll"] = res["pen"]
+	info["trace"] = [trace_xz]
+	if res["result"] == "pen":
 		info["result"] = "pen"
-		info["trace"] = [trace_xz]
+		info["trace3d"] = [hit["point"]]
 		_interior_blast(local_hit, shell["blast_radius"] * 0.9, shell["damage"] * 1.1, info)
 		if modules["ammo"]["hp"] <= 0.0 and rng.randf() < 0.75:
 			info["detonation"] = true
 			_detonate(info)
 	else:
-		info["result"] = "nonpen"
+		info["result"] = "nonpen" if res["result"] == "nonpen" else "ric"
+		_he_surface_spall(local_hit, shell, info)
 
-## HE blast against the outside of this tank (non-penetrating hit or near miss).
+## Non-penetrating HE still bashes the plate: fragments and shock punch
+## through thin armor, shaking nearby modules and crew (War Thunder HE bang).
+func _he_surface_spall(local_hit: Vector3, shell: Dictionary, info: Dictionary) -> void:
+	var reach := clampf(shell["blast_radius"] * 0.45, 0.8, 2.2)
+	for id in modules:
+		var m: Dictionary = modules[id]
+		if id == "track_l" or id == "track_r" or m["hp"] <= 0.0:
+			continue
+		var mp_local: Vector3 = global_transform.affine_inverse() * _box_world_center(m["turret"], m["pos"])
+		var d := mp_local.distance_to(local_hit)
+		if d < reach:
+			_damage_module(id, shell["damage"] * 0.30 * (1.0 - d / reach), info)
+	_injure_crew_near(local_hit, 0.22, info)
+
+## HE blast against the outside of this tank (near miss on the ground).
 func surface_blast(world_point: Vector3, shell: Dictionary, info: Dictionary) -> void:
 	var local_center: Vector3 = global_transform.affine_inverse() * world_point
 	var radius: float = shell["blast_radius"]
@@ -567,6 +587,38 @@ func gun_dir() -> Vector3:
 
 func gun_tip() -> Vector3:
 	return model.muzzle().global_position
+
+## Deterministic "what will this shot do" probe along the gun bore, used by
+## the HUD penetration indicator. No dice rolled: median pen vs LOS thickness.
+func aim_probe(victim: Tank) -> Dictionary:
+	var from := gun_tip()
+	var dir := gun_dir()
+	var hit := victim.segment_hit(from, from + dir * 500.0)
+	if hit.is_empty():
+		return {"show": false}
+	var shell := current_shell()
+	var flight: float = hit["dist"]
+	var out := {"show": true, "plate": String(hit["plate"].get("label", hit["id"])), "dist": flight}
+	if hit["is_track"]:
+		out["result"] = "pen"
+		out["los"] = 12.0
+		out["pen"] = shell["pen"] if shell["type"] == "he" else GameData.pen_at(shell, flight)
+		out["angle"] = 0.0
+		return out
+	var cosang := clampf((-dir).dot(hit["normal"]), -1.0, 1.0)
+	var angle := rad_to_deg(acos(cosang))
+	out["angle"] = angle
+	if shell["type"] == "he":
+		var res := GameData.resolve_he(shell, hit["plate"]["thick"], angle)
+		out["result"] = res["result"]
+		out["los"] = res["los"]
+		out["pen"] = res["pen"]
+	else:
+		var res := GameData.probe_ap(shell, hit["plate"], angle, flight)
+		out["result"] = res["result"]
+		out["los"] = res["los"]
+		out["pen"] = res["pen"]
+	return out
 
 # ---------------------------------------------------------- damage effects ---
 

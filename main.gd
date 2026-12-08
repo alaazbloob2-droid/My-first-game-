@@ -25,7 +25,8 @@ var killcam_active := false
 var killcam_cam: Camera3D
 var killcam_root: Node3D
 var killcam_time := 0.0
-var killcam_dur := 2.4
+var killcam_dur := 3.2
+var _pen_timer := 0.0
 var killcam_entry := Vector3.ZERO
 var killcam_dir := Vector3.FORWARD
 var _fps_frames := 0
@@ -50,12 +51,12 @@ func _ready() -> void:
 	player = PlayerController.new()
 	player.name = "PlayerTank"
 	add_child(player)
-	player.setup("pw5", true)
+	player.setup("panther", true)
 
 	target = TargetTank.new()
 	target.name = "TargetTank"
 	add_child(target)
-	target.setup("kt6", false)
+	target.setup("t34", false)
 	target.brain = TargetTank.Brain.IDLE
 
 	rig = CameraRig.new()
@@ -336,6 +337,8 @@ func toggle_pause() -> void:
 
 func reset_field() -> void:
 	_end_killcam()
+	rig.set_scoped(false)
+	hud.pen_info = {"show": false}
 	player.repair_all()
 	target.repair_all()
 	_place_tanks()
@@ -397,6 +400,13 @@ func _physics_process(dt: float) -> void:
 	_update_shells(dt)
 
 	rig.update_camera(dt)
+	_pen_timer -= dt
+	if _pen_timer <= 0.0:
+		_pen_timer = 0.12
+		if state == STATE_BATTLE and player.alive and target.alive:
+			hud.pen_info = player.aim_probe(target)
+		else:
+			hud.pen_info = {"show": false}
 	audio.update_engine(player.throttle_in, player.forward_speed, dt, state == STATE_BATTLE)
 	var tdist := player.global_position.distance_to(target.global_position)
 	audio.update_music(dt, true, target.alive, tdist < 220.0)
@@ -534,7 +544,7 @@ func _test_mode() -> bool:
 
 # ----------------------------------------------------------------- killcam ---
 
-func _killcam_seg(parent: Node3D, a: Vector3, b: Vector3, thick: float, mat: Material) -> void:
+func _killcam_seg(parent: Node3D, a: Vector3, b: Vector3, thick: float, mat: Material, layer: int = 1) -> void:
 	var mid := (a + b) * 0.5
 	var len := a.distance_to(b)
 	if len < 0.05:
@@ -544,6 +554,7 @@ func _killcam_seg(parent: Node3D, a: Vector3, b: Vector3, thick: float, mat: Mat
 	mesh.size = Vector3(thick, thick, len)
 	mi.mesh = mesh
 	mi.material_override = mat
+	mi.layers = 1 << (layer - 1)
 	parent.add_child(mi)
 	mi.position = mid
 	mi.look_at(b, Vector3.UP)
@@ -575,11 +586,12 @@ func _start_killcam(report: Dictionary) -> void:
 	add_child(killcam_root)
 
 	var traj_mat := _killcam_mat(Color(1.0, 0.85, 0.4), 2.4)
-	_killcam_seg(killcam_root, from, entry, 0.06, traj_mat)
+	traj_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_killcam_seg(killcam_root, from, entry, 0.06, traj_mat, 2)
 	var spall_mat := _killcam_mat(Color(1.0, 0.32, 0.12), 2.8)
 	var pts: Array = report.get("trace3d", [])
 	for i in range(1, pts.size()):
-		_killcam_seg(killcam_root, pts[i - 1], pts[i], 0.045, spall_mat)
+		_killcam_seg(killcam_root, pts[i - 1], pts[i], 0.045, spall_mat, 2)
 	var glow_mat := StandardMaterial3D.new()
 	glow_mat.albedo_color = Color(1.0, 0.25, 0.15, 0.30)
 	glow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -594,29 +606,30 @@ func _start_killcam(report: Dictionary) -> void:
 		mesh.size = mod["size"] + Vector3(0.06, 0.06, 0.06)
 		mi.mesh = mesh
 		mi.material_override = glow_mat
+		mi.layers = 2
 		killcam_root.add_child(mi)
 		mi.global_position = victim._box_world_center(mod["turret"], mod["pos"])
 		mi.global_rotation = victim.global_rotation
 		if mod["turret"]:
 			mi.global_rotation.y += victim.turret_yaw
 
+	hud.show_pip(true)
 	if killcam_cam == null:
 		killcam_cam = Camera3D.new()
-		killcam_cam.fov = 42.0
+		killcam_cam.fov = 45.0
 		killcam_cam.near = 0.1
 		killcam_cam.far = 400.0
-		add_child(killcam_cam)
-	killcam_cam.current = true
-	rig.cam.current = false
-	Engine.time_scale = 0.35
+		hud.pip_view.add_child(killcam_cam)
+		killcam_cam.current = true
+	killcam_cam.global_position = entry + Vector3(4.0, 2.0, 4.0)
 
 func _killcam_update(dt: float) -> void:
-	killcam_time += dt / maxf(0.01, Engine.time_scale)
+	killcam_time += dt
 	var k := clampf(killcam_time / killcam_dur, 0.0, 1.0)
 	var side := killcam_dir.cross(Vector3.UP).normalized()
 	var ang := lerpf(-0.7, 0.7, k)
-	var off := (side * cos(ang) - killcam_dir * 0.75) * 6.8
-	var pos := killcam_entry + off + Vector3(0, lerpf(1.4, 2.4, k), 0)
+	var off := (side * cos(ang) - killcam_dir * 0.75) * 6.2
+	var pos := killcam_entry + off + Vector3(0, lerpf(1.6, 2.6, k), 0)
 	killcam_cam.global_position = killcam_cam.global_position.lerp(pos, 0.25) if killcam_time > 0.05 else pos
 	killcam_cam.look_at(killcam_entry + killcam_dir * 1.2, Vector3.UP)
 	if killcam_time >= killcam_dur:
@@ -626,11 +639,10 @@ func _end_killcam() -> void:
 	if not killcam_active:
 		return
 	killcam_active = false
-	Engine.time_scale = 1.0
+	hud.show_pip(false)
 	if killcam_root and is_instance_valid(killcam_root):
 		killcam_root.queue_free()
 	killcam_root = null
-	rig.cam.current = true
 
 func _report_hit(report: Dictionary) -> void:
 	match report["result"]:

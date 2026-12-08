@@ -100,7 +100,7 @@ func _build_garage(root: Control) -> void:
 
 	var card := _panel(root, Rect2(Vector2(24, 150), Vector2(360, 300)))
 	card.name = "TankCard"
-	var data: Dictionary = GameData.TANKS["pw5"]
+	var data: Dictionary = GameData.TANKS["panther"]
 	_label(card, String(data["name"]), Vector2(20, 14), 24, COL_TXT)
 	_label(card, "%s  -  TIER %d  -  %s" % [data["role"], data["tier"], data["nation"]], Vector2(20, 48), 14, COL_GOLD)
 	var desc := _label(card, String(data["desc"]), Vector2(20, 78), 14, COL_DIM)

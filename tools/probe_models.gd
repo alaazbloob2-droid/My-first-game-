@@ -3,7 +3,8 @@ extends SceneTree
 ## scenes (skinning evaluated on CPU like the renderer does) plus node
 ## origins. Run: godot --headless --path . --script tools/probe_models.gd
 
-const MODELS := ["pz38t", "bt7", "panther", "is2"]
+## Models to probe; empty means derive from the current roster.
+const MODELS := []
 
 
 func _init() -> void:
@@ -11,7 +12,17 @@ func _init() -> void:
 
 
 func _run() -> void:
-	for key in MODELS:
+	var models: Array = MODELS.duplicate()
+	if models.is_empty():
+		for id in GameData.TANK_ORDER:
+			var m: String = GameData.TANKS[id].get("model", id)
+			if not models.has(m):
+				models.append(m)
+	if models.is_empty():
+		print("PROBE: empty roster")
+		quit(0)
+		return
+	for key in models:
 		await _probe(key)
 	quit(0)
 

@@ -7,6 +7,15 @@ func _init() -> void:
 
 
 func _run() -> void:
+	if GameData.TANK_ORDER.is_empty():
+		var bare: Node = load("res://main.tscn").instantiate()
+		get_root().add_child(bare)
+		await process_frame
+		print("GARAGE: empty roster, battle_btn_disabled=", bare.menu._battle_btn.disabled,
+				" player_tank='", bare.settings.player_tank, "'")
+		print("GARAGE: PASS (empty roster)")
+		quit(0)
+		return
 	var main_scene: Node = load("res://main.tscn").instantiate()
 	get_root().add_child(main_scene)
 	await process_frame

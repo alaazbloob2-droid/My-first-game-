@@ -14,7 +14,7 @@ var aim_sensitivity := 1.0
 var invert_y := false
 var show_fps := false
 var xray_replays := true
-var player_tank := "pz38t"
+var player_tank := ""
 var wins := 0
 
 func load_settings() -> void:
@@ -33,7 +33,8 @@ func load_settings() -> void:
 	xray_replays = cfg.get_value("gameplay", "xray_replays", xray_replays)
 	player_tank = cfg.get_value("gameplay", "player_tank", player_tank)
 	if not GameData.TANKS.has(player_tank):
-		player_tank = "pz38t"
+		var order: Array = GameData.TANK_ORDER
+		player_tank = "" if order.is_empty() else String(order[0])
 	wins = cfg.get_value("gameplay", "wins", wins)
 
 func save_settings() -> void:

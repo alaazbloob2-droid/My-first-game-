@@ -172,13 +172,27 @@ func _build_garage(root: Control) -> void:
 	ver.anchor_bottom = 1.0
 
 func _cycle_tank(dir: int) -> void:
+	if GameData.TANK_ORDER.is_empty():
+		return
 	_tank_index = wrapi(_tank_index + dir, 0, GameData.TANK_ORDER.size())
 	refresh_garage()
 
 ## Rebuilds the garage card for the currently shown tank and applies the
 ## unlock state. Selecting a locked tank only previews it.
 func refresh_garage() -> void:
-	if game == null or GameData.TANK_ORDER.is_empty():
+	if game == null:
+		return
+	if GameData.TANK_ORDER.is_empty():
+		_card_tier.text = "GARAGE"
+		_card_title.text = "NO TANKS YET"
+		_card_sub.text = "ROSTER CLEARED  -  MODERN TANKS INCOMING"
+		_card_desc.text = "Every old tank has been removed for the modern-tanks overhaul. The garage fills up as soon as the new models are added to the tech tree."
+		_card_gun.text = "ARMAMENT: -"
+		_card_armor.text = "ARMOR: - / - mm  -  TOP SPEED: - km/h"
+		for key in _stat_bars:
+			(_stat_bars[key] as ColorRect).size = Vector2.ZERO
+		_card_lock.visible = false
+		_battle_btn.disabled = true
 		return
 	var id: String = GameData.TANK_ORDER[_tank_index]
 	var data: Dictionary = GameData.TANKS[id]
@@ -212,6 +226,8 @@ func refresh_garage() -> void:
 		_battle_btn.disabled = false
 
 func _select_current() -> void:
+	if GameData.TANK_ORDER.is_empty():
+		return
 	var id: String = GameData.TANK_ORDER[_tank_index]
 	var data: Dictionary = GameData.TANKS[id]
 	var wins: int = game.settings.wins if game.settings != null else 0

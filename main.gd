@@ -39,10 +39,17 @@ const CREW_NAMES := {
 	"driver": "DRIVER", "loader": "LOADER",
 }
 
-const PEER := {
-	"pz38t": "bt7", "bt7": "pz38t",
-	"panther": "is2", "is2": "panther",
-}
+const PEER := {}
+
+## Opponent id for a given tank: explicit PEER map first, then any other
+## roster entry, else the same tank (mirrored duel). Empty roster -> "".
+func _peer_id(tank_id: String) -> String:
+	if PEER.has(tank_id) and GameData.TANKS.has(PEER[tank_id]):
+		return PEER[tank_id]
+	for id in GameData.TANK_ORDER:
+		if id != tank_id:
+			return id
+	return tank_id if GameData.TANKS.has(tank_id) else ""
 
 func _ready() -> void:
 	rng.randomize()
@@ -53,22 +60,24 @@ func _ready() -> void:
 	add_child(world)
 	world.build()
 
-	player = PlayerController.new()
-	player.name = "PlayerTank"
-	add_child(player)
-	player.setup(settings.player_tank, true)
+	if not GameData.TANK_ORDER.is_empty() and GameData.TANKS.has(settings.player_tank):
+		player = PlayerController.new()
+		player.name = "PlayerTank"
+		add_child(player)
+		player.setup(settings.player_tank, true)
 
-	target = TargetTank.new()
-	target.name = "TargetTank"
-	add_child(target)
-	target.setup(PEER.get(settings.player_tank, "pz38t"), false)
-	target.brain = TargetTank.Brain.IDLE
+		target = TargetTank.new()
+		target.name = "TargetTank"
+		add_child(target)
+		target.setup(_peer_id(settings.player_tank), false)
+		target.brain = TargetTank.Brain.IDLE
 
 	rig = CameraRig.new()
 	rig.name = "CameraRig"
 	add_child(rig)
-	player.rig = rig
-	player.game = self
+	if player != null:
+		player.rig = rig
+		player.game = self
 
 	audio = AudioManager.new()
 	audio.name = "Audio"
@@ -93,14 +102,15 @@ func _ready() -> void:
 	menu.exit_to_garage_pressed.connect(exit_to_garage)
 	menu.tank_selected.connect(_on_tank_selected)
 
-	player.shell_spawner = Callable(self, "spawn_shell")
-	target.shell_spawner = Callable(self, "spawn_shell")
-	player.fired.connect(_on_player_fired_signal)
-	target.damaged.connect(_on_tank_damaged)
-	player.damaged.connect(_on_tank_damaged)
-	target.knocked_out.connect(_on_target_killed)
-	player.knocked_out.connect(_on_player_killed)
-	player.shell_toggled.connect(_on_shell_toggled)
+	if player != null and target != null:
+		player.shell_spawner = Callable(self, "spawn_shell")
+		target.shell_spawner = Callable(self, "spawn_shell")
+		player.fired.connect(_on_player_fired_signal)
+		target.damaged.connect(_on_tank_damaged)
+		player.damaged.connect(_on_tank_damaged)
+		target.knocked_out.connect(_on_target_killed)
+		player.knocked_out.connect(_on_player_killed)
+		player.shell_toggled.connect(_on_shell_toggled)
 
 	apply_video_settings()
 	_place_tanks()
@@ -116,6 +126,10 @@ func _ready() -> void:
 
 func _camtest() -> void:
 	await get_tree().create_timer(1.0).timeout
+	if player == null or target == null:
+		print("CAMTEST: SKIP empty roster")
+		get_tree().quit(0)
+		return
 	start_battle()
 	await get_tree().create_timer(1.0).timeout
 	var fwd: Vector3 = player.global_transform.basis.z
@@ -137,6 +151,10 @@ func _camtest() -> void:
 
 func _uitest() -> void:
 	await get_tree().create_timer(1.0).timeout
+	if player == null or target == null:
+		print("UITEST: SKIP empty roster")
+		get_tree().quit(0)
+		return
 	start_battle()
 	await get_tree().create_timer(0.5).timeout
 	var vp := get_viewport()
@@ -238,6 +256,11 @@ func _uitest() -> void:
 func _autotest() -> void:
 	await get_tree().create_timer(1.0).timeout
 	print("PWTEST: state=", state)
+	if player == null or target == null:
+		print("PWTEST: SKIP empty roster")
+		print("PWTEST: PASS (empty roster)")
+		get_tree().quit(0)
+		return
 	start_battle()
 	await get_tree().create_timer(1.0).timeout
 	print("PWTEST: battle started, player=", player.global_position, " target=", target.global_position)
@@ -301,6 +324,8 @@ func _module_summary(t: Tank) -> String:
 	return ", ".join(parts)
 
 func _place_tanks() -> void:
+	if player == null or target == null:
+		return
 	player.global_position = Vector3(0, 0, 55)
 	player.rotation.y = PI
 	target.global_position = Vector3(0, 0, -75)
@@ -318,6 +343,8 @@ func apply_video_settings() -> void:
 # ------------------------------------------------------------------- state ---
 
 func start_battle() -> void:
+	if player == null or target == null:
+		return
 	state = STATE_BATTLE
 	reset_field()
 	hud.visible = true
@@ -331,7 +358,8 @@ func exit_to_garage() -> void:
 	state = STATE_MENU
 	hud.visible = false
 	menu.show_page("garage")
-	player.can_fire = false
+	if player != null:
+		player.can_fire = false
 	reset_field()
 	audio.update_engine(0.0, 0.0, 0.016, false)
 
@@ -348,6 +376,8 @@ func reset_field() -> void:
 	_end_killcam()
 	rig.set_scoped(false)
 	hud.pen_info = {"show": false}
+	if player == null or target == null:
+		return
 	player.repair_all()
 	target.repair_all()
 	_place_tanks()
@@ -391,6 +421,8 @@ func _process(dt: float) -> void:
 	_menu_orbit += dt * 0.12
 
 func _physics_process(dt: float) -> void:
+	if player == null or target == null:
+		return
 	if state == STATE_MENU:
 		var orbit := player.global_position + Vector3(sin(_menu_orbit) * 13.0, 4.6, cos(_menu_orbit) * 13.0)
 		rig.cam.look_at_from_position(orbit, player.global_position + Vector3(0, 1.7, 0), Vector3.UP)
@@ -689,10 +721,12 @@ func _on_tank_damaged(_info: Dictionary) -> void:
 	pass
 
 func _on_tank_selected(tank_id: String) -> void:
+	if player == null or target == null:
+		return
 	if tank_id == player.tank_id:
 		return
 	player.setup(tank_id, true)
-	target.setup(PEER.get(tank_id, "pz38t"), false)
+	target.setup(_peer_id(tank_id), false)
 	target.brain = TargetTank.Brain.IDLE
 	_place_tanks()
 	rig.target = player

@@ -9,6 +9,10 @@ func _init() -> void:
 
 
 func _run() -> void:
+	if GameData.TANK_ORDER.is_empty():
+		print("GUN: empty roster")
+		quit(0)
+		return
 	for key in GameData.TANK_ORDER:
 		await _probe(key)
 	quit(0)

@@ -1,0 +1,356 @@
+class_name BattleHud
+extends CanvasLayer
+## Tactical minimal HUD: gun reticle + camera cross, reload ring, compass,
+## speed/throttle, module + crew damage panel, hit popups, X-ray replay,
+## target tag, joystick visual, FIRE / SHELL / RESET / MENU buttons.
+
+signal menu_requested()
+
+var tank: PlayerController
+var target: TargetTank
+var cam: Camera3D
+var game: Node3D
+
+var root: Control
+var fire_btn: Button
+var shell_btn: Button
+var reset_btn: Button
+var pause_btn: Button
+
+var popups: Array = []
+var xray_data := {}
+var xray_time := 0.0
+var hit_flash := 0.0
+var fire_held := false
+var fps := 0.0
+
+const COL_OK := Color(0.55, 0.85, 0.5)
+const COL_DMG := Color(0.95, 0.8, 0.25)
+const COL_DEAD := Color(0.9, 0.25, 0.2)
+const COL_HUD := Color(0.82, 0.86, 0.8)
+const COL_HUD_DIM := Color(0.82, 0.86, 0.8, 0.4)
+const COL_ENEMY := Color(0.95, 0.35, 0.28)
+
+func build() -> void:
+	root = Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(root)
+	root.draw.connect(_on_draw)
+
+	fire_btn = _make_button("FIRE", Vector2(0.84, 0.70), Vector2(0.14, 0.24), 30)
+	fire_btn.button_down.connect(_fire_down)
+	fire_btn.button_up.connect(_fire_up)
+	shell_btn = _make_button("AP", Vector2(0.70, 0.84), Vector2(0.11, 0.13), 20)
+	shell_btn.pressed.connect(_shell_pressed)
+	reset_btn = _make_button("RESET", Vector2(0.865, 0.03), Vector2(0.12, 0.06), 18)
+	reset_btn.pressed.connect(_reset_pressed)
+	pause_btn = _make_button("| |", Vector2(0.02, 0.03), Vector2(0.09, 0.06), 18)
+	pause_btn.pressed.connect(func(): menu_requested.emit())
+
+func _fire_down() -> void:
+	fire_held = true
+
+func _fire_up() -> void:
+	fire_held = false
+
+func _shell_pressed() -> void:
+	if tank:
+		tank.on_hud_shell()
+
+func _reset_pressed() -> void:
+	if game:
+		game.reset_field()
+
+func _make_button(text: String, anchor: Vector2, size_frac: Vector2, font_size: int) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.anchor_left = anchor.x
+	b.anchor_top = anchor.y
+	b.anchor_right = anchor.x + size_frac.x
+	b.anchor_bottom = anchor.y + size_frac.y
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.12, 0.14, 0.12, 0.72)
+	sb.border_color = Color(0.82, 0.86, 0.8, 0.55)
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(10)
+	b.add_theme_stylebox_override("normal", sb)
+	var sbp := sb.duplicate()
+	sbp.bg_color = Color(0.25, 0.3, 0.24, 0.85)
+	b.add_theme_stylebox_override("pressed", sbp)
+	b.add_theme_stylebox_override("hover", sb)
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	b.add_theme_color_override("font_color", COL_HUD)
+	b.add_theme_color_override("font_pressed_color", Color(1, 1, 1))
+	b.add_theme_font_size_override("font_size", font_size)
+	b.mouse_filter = Control.MOUSE_FILTER_STOP
+	root.add_child(b)
+	return b
+
+func _process(dt: float) -> void:
+	if fire_held and tank and game and game.state == game.STATE_BATTLE and tank.alive:
+		tank.attempt_fire()
+	if xray_time > 0.0:
+		xray_time -= dt
+	if hit_flash > 0.0:
+		hit_flash -= dt * 2.0
+	for i in range(popups.size() - 1, -1, -1):
+		popups[i]["t"] -= dt
+		if popups[i]["t"] <= 0.0:
+			popups.remove_at(i)
+	if root:
+		root.queue_redraw()
+
+func add_popup(text: String, color: Color, dur := 2.4) -> void:
+	popups.append({"text": text, "color": color, "t": dur, "dur": dur})
+
+func show_hit_flash() -> void:
+	hit_flash = 1.0
+
+func show_xray(info: Dictionary) -> void:
+	xray_data = info
+	xray_time = 3.2
+
+func _font(_sz: int) -> Font:
+	return ThemeDB.fallback_font
+
+func _on_draw() -> void:
+	var vp := root.size
+	if game == null:
+		return
+	if game.state == game.STATE_BATTLE:
+		_draw_crosshair(vp)
+		_draw_compass(vp)
+		_draw_readouts(vp)
+		_draw_panels(vp)
+		_draw_target_tag(vp)
+		_draw_joystick(vp)
+		_draw_popups(vp)
+		if game.settings.xray_replays:
+			_draw_xray(vp)
+		if hit_flash > 0.0:
+			root.draw_rect(Rect2(Vector2.ZERO, vp), Color(0.8, 0.1, 0.05, 0.28 * hit_flash), false, 14.0)
+	if game.settings.show_fps:
+		root.draw_string(_font(14), Vector2(14, vp.y - 14), "FPS %d" % int(fps), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, COL_HUD_DIM)
+
+func _project(world: Vector3) -> Variant:
+	if cam == null:
+		return null
+	if cam.is_position_behind(world):
+		return null
+	return cam.unproject_position(world)
+
+func _draw_crosshair(vp: Vector2) -> void:
+	if tank == null:
+		return
+	var center := vp * 0.5
+	root.draw_circle(center, 2.5, COL_HUD_DIM)
+	root.draw_arc(center, 10.0, 0, TAU, 24, COL_HUD_DIM, 1.2)
+
+	var gun_screen := center
+	var p: Variant = _project(tank.gun_tip() + tank.gun_dir() * 900.0)
+	if p != null:
+		gun_screen = p
+	var ready := tank.reload_fraction() >= 1.0 and tank.alive
+	var col := COL_HUD if ready else Color(0.95, 0.75, 0.3)
+	var r := 26.0
+	root.draw_arc(gun_screen, r, -0.6, 0.6, 6, col, 2.0)
+	root.draw_arc(gun_screen, r, PI - 0.6, PI + 0.6, 6, col, 2.0)
+	root.draw_line(gun_screen + Vector2(-4, 0), gun_screen + Vector2(4, 0), col, 1.6)
+	root.draw_line(gun_screen + Vector2(0, -4), gun_screen + Vector2(0, 4), col, 1.6)
+
+	if tank.reload_fraction() < 1.0:
+		var frac := tank.reload_fraction()
+		root.draw_arc(gun_screen, r + 6.0, -PI * 0.5, -PI * 0.5 + TAU * frac, 40, Color(0.95, 0.75, 0.3, 0.9), 3.0)
+	var shell_short: String = tank.current_shell()["short"]
+	root.draw_string(_font(15), gun_screen + Vector2(r + 12, -8), shell_short, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, COL_HUD_DIM)
+	root.draw_string(_font(14), gun_screen + Vector2(r + 12, 10), "EL %+0.1f" % tank.gun_pitch, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, COL_HUD_DIM)
+
+func _draw_compass(vp: Vector2) -> void:
+	var rig := rig_ref()
+	if rig == null:
+		return
+	var yaw := rig.cam_yaw
+	var center_x := vp.x * 0.5
+	var y := 26.0
+	var strip := 340.0
+	var px_per_rad := strip / (PI * 0.7)
+	var names := {0: "N", 45: "NE", 90: "E", 135: "SE", 180: "S", 225: "SW", 270: "W", 315: "NW"}
+	for i in range(-12, 13):
+		var off := i * (PI / 12.0)
+		var a := wrapf(yaw + off, -PI, PI)
+		var x := center_x - off * px_per_rad
+		var deg := int(round(wrapf(rad_to_deg(a) + 180.0, 0.0, 360.0)))
+		var major := deg % 45 == 0
+		root.draw_line(Vector2(x, y), Vector2(x, y + (12.0 if major else 6.0)), COL_HUD_DIM, 1.2)
+		if major:
+			var lbl: String = names.get(deg, str(deg))
+			root.draw_string(_font(13), Vector2(x - 8, y + 28), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_HUD)
+	root.draw_line(Vector2(center_x, y - 4), Vector2(center_x, y + 14), Color(0.95, 0.75, 0.3), 2.0)
+
+func rig_ref() -> CameraRig:
+	if tank and tank.rig:
+		return tank.rig
+	return null
+
+func _draw_readouts(vp: Vector2) -> void:
+	if tank == null:
+		return
+	var x := 16.0
+	var y := vp.y - 96.0
+	var kmh := absf(tank.forward_speed) * 3.6
+	root.draw_string(_font(22), Vector2(x, y), "%d km/h" % int(kmh), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, COL_HUD)
+	var thr := tank.throttle_ratio()
+	var bar_w := 120.0
+	root.draw_rect(Rect2(Vector2(x, y + 10), Vector2(bar_w, 6)), Color(0.1, 0.12, 0.1, 0.6))
+	var bc := Color(0.55, 0.85, 0.5) if thr >= 0.0 else Color(0.95, 0.75, 0.3)
+	root.draw_rect(Rect2(Vector2(x, y + 10), Vector2(bar_w * absf(thr), 6)), bc)
+	var rt := tank.reload_time() - tank.reload_left
+	if tank.reload_fraction() < 1.0:
+		root.draw_string(_font(15), Vector2(x + bar_w + 14, y + 2), "RLD %0.1fs" % maxf(0.0, rt), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.95, 0.75, 0.3))
+	else:
+		root.draw_string(_font(15), Vector2(x + bar_w + 14, y + 2), "READY", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, COL_OK)
+
+func _draw_panels(vp: Vector2) -> void:
+	if tank == null:
+		return
+	var x := 16.0
+	var y := vp.y - 210.0
+	root.draw_string(_font(13), Vector2(x, y - 6), "CREW", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_HUD_DIM)
+	var cx := x
+	for id in tank.crew:
+		var c: Dictionary = tank.crew[id]
+		var col := COL_OK
+		if not c["alive"]:
+			col = COL_DEAD
+		elif c["injured"]:
+			col = COL_DMG
+		_draw_chip(Vector2(cx, y), c["short"], col)
+		cx += 64.0
+	y += 26.0
+	root.draw_string(_font(13), Vector2(x, y - 6), "MODULES", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_HUD_DIM)
+	cx = x
+	var row := 0
+	for id in tank.modules:
+		var m: Dictionary = tank.modules[id]
+		var col := COL_OK
+		if m["hp"] <= 0.0:
+			col = COL_DEAD
+		elif m["hp"] < m["max"] * 0.5:
+			col = COL_DMG
+		_draw_chip(Vector2(cx, y), m["short"], col)
+		cx += 64.0
+		row += 1
+		if row % 6 == 0:
+			cx = x
+			y += 26.0
+
+func _draw_chip(pos: Vector2, text: String, col: Color) -> void:
+	var rect := Rect2(pos, Vector2(58, 20))
+	root.draw_rect(rect, Color(0.08, 0.1, 0.08, 0.65))
+	root.draw_rect(rect, Color(col.r, col.g, col.b, 0.5), false, 1.5)
+	root.draw_rect(Rect2(pos + Vector2(2, 2), Vector2(3, 16)), col)
+	root.draw_string(_font(12), pos + Vector2(10, 15), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col.lightened(0.25))
+
+func _draw_target_tag(vp: Vector2) -> void:
+	if target == null or not is_instance_valid(target):
+		return
+	var p: Variant = _project(target.global_position + Vector3(0, 3.4, 0))
+	if p == null:
+		return
+	var pos: Vector2 = p
+	var col := COL_ENEMY if target.alive else Color(0.6, 0.6, 0.6)
+	var s := 10.0
+	root.draw_line(pos + Vector2(-s, -s), pos + Vector2(0, -s + 4), col, 2.0)
+	root.draw_line(pos + Vector2(s, -s), pos + Vector2(0, -s + 4), col, 2.0)
+	root.draw_line(pos + Vector2(-s, s), pos + Vector2(0, s - 4), col, 2.0)
+	root.draw_line(pos + Vector2(s, s), pos + Vector2(0, s - 4), col, 2.0)
+	var label := target.display_name + ("  -  IDLE TARGET" if target.alive else "  -  DESTROYED")
+	root.draw_string(_font(14), pos + Vector2(-70, s + 20), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, col)
+
+func _draw_joystick(vp: Vector2) -> void:
+	if tank == null or tank.joy_touch == -1:
+		return
+	var origin := tank.joy_origin
+	var vec := tank.joy_vec
+	root.draw_circle(origin, 6.0, COL_HUD_DIM)
+	root.draw_arc(origin, 96.0, 0, TAU, 40, Color(COL_HUD.r, COL_HUD.g, COL_HUD.b, 0.25), 2.0)
+	root.draw_circle(origin + vec * 96.0, 26.0, Color(COL_HUD.r, COL_HUD.g, COL_HUD.b, 0.3))
+
+func _draw_popups(vp: Vector2) -> void:
+	var y := vp.y * 0.34
+	for i in popups.size():
+		var p: Dictionary = popups[i]
+		var alpha: float = clampf(p["t"] / 0.4, 0.0, 1.0)
+		var col: Color = p["color"]
+		col.a = alpha
+		var sz := 22 if i == 0 else 17
+		root.draw_string(_font(sz), Vector2(vp.x * 0.5, y), p["text"], HORIZONTAL_ALIGNMENT_CENTER, -1, sz, col)
+		y += sz + 8
+
+func _draw_xray(vp: Vector2) -> void:
+	if xray_time <= 0.0 or xray_data.is_empty():
+		return
+	var w := 240.0
+	var h := 130.0
+	var origin := Vector2(vp.x * 0.5 - w * 0.5, vp.y * 0.62)
+	var a := clampf(xray_time / 0.5, 0.0, 1.0)
+	root.draw_rect(Rect2(origin - Vector2(10, 10), Vector2(w + 20, h + 30)), Color(0.05, 0.07, 0.05, 0.8 * a))
+	root.draw_rect(Rect2(origin - Vector2(10, 10), Vector2(w + 20, h + 30)), Color(COL_HUD.r, COL_HUD.g, COL_HUD.b, 0.4 * a), false, 1.5)
+	var xt: Tank = xray_data["tank"]
+	root.draw_string(_font(12), origin + Vector2(0, -14), "X-RAY  %s  -  %s" % [xt.display_name, xray_data.get("result", "").to_upper()], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(COL_HUD.r, COL_HUD.g, COL_HUD.b, a))
+
+	var hull_rect := Rect2(origin + Vector2(20, 40), Vector2(w - 40, h - 60))
+	root.draw_rect(hull_rect, Color(0.3, 0.34, 0.28, 0.85 * a))
+	var tur_rect := Rect2(origin + Vector2(w * 0.32, 16), Vector2(w * 0.34, 34))
+	root.draw_rect(tur_rect, Color(0.34, 0.38, 0.3, 0.85 * a))
+	var barrel := Rect2(origin + Vector2(w * 0.62, 28), Vector2(w * 0.3, 7))
+	root.draw_rect(barrel, Color(0.3, 0.32, 0.26, 0.85 * a))
+
+	var z_span := 5.9
+	var y_span := 1.3
+	var y_base := 0.5
+	for m in xt.modules.values():
+		var pos: Vector3 = m["pos"]
+		var size: Vector3 = m["size"]
+		var px: float
+		var py: float
+		var pw: float
+		var ph: float
+		if m["turret"]:
+			px = origin.x + w * 0.32 + (pos.z + 1.05) / 2.1 * w * 0.34 - size.z * 0.5 * (w * 0.34 / 2.1)
+			py = origin.y + 16 + (1.0 - (pos.y - 1.85) / 0.9) * 34.0 - 8.0
+			pw = size.z * (w * 0.34 / 2.1)
+			ph = size.y * (34.0 / 0.9)
+		else:
+			px = origin.x + 20 + (pos.z + 2.95) / z_span * (w - 40) - size.z * 0.5 * ((w - 40) / z_span)
+			py = origin.y + 40 + (1.0 - (pos.y - y_base) / y_span) * (h - 60) - size.y * 0.5 * ((h - 60) / y_span)
+			pw = size.z * ((w - 40) / z_span)
+			ph = size.y * ((h - 60) / y_span)
+		var col := COL_OK
+		if m["hp"] <= 0.0:
+			col = COL_DEAD
+		elif m["hp"] < m["max"] * 0.5:
+			col = COL_DMG
+		var rect := Rect2(Vector2(px, py), Vector2(maxf(pw, 6), maxf(ph, 5)))
+		rect.position.y = clampf(rect.position.y, origin.y, origin.y + h - rect.size.y)
+		root.draw_rect(rect, Color(col.r, col.g, col.b, 0.55 * a), false, 1.5)
+
+	var trace: Array = xray_data.get("trace", [])
+	if trace.size() >= 1:
+		var line := PackedVector2Array()
+		var t0: Vector2 = trace[0]
+		line.append(Vector2(
+			origin.x + 20 + (t0.x + 2.95) / z_span * (w - 40),
+			origin.y + 40 + (1.0 - (t0.y - y_base) / y_span) * (h - 60)))
+		for i in range(1, trace.size()):
+			var t: Vector2 = trace[i]
+			line.append(Vector2(
+				origin.x + 20 + (t.x + 2.95) / z_span * (w - 40),
+				origin.y + 40 + (1.0 - (t.y - y_base) / y_span) * (h - 60)))
+		if line.size() >= 2:
+			var res: String = xray_data.get("result", "")
+			var tcol := Color(1, 0.9, 0.4, a)
+			if res == "ric":
+				tcol = Color(0.7, 0.8, 1.0, a)
+			root.draw_polyline(line, tcol, 2.0)

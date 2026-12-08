@@ -302,6 +302,7 @@ func _place_tanks() -> void:
 
 func apply_video_settings() -> void:
 	world.set_shadows(settings.shadows)
+	world.set_post_fx(settings.glow)
 	audio.haptics_enabled = settings.haptics
 
 # ------------------------------------------------------------------- state ---

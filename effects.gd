@@ -11,7 +11,7 @@ static func _flat_mat(color: Color) -> StandardMaterial3D:
 
 static func make_smoke(scale_f: float) -> CPUParticles3D:
 	var p := CPUParticles3D.new()
-	p.amount = int(24 * scale_f)
+	p.amount = int(14 * scale_f)
 	p.lifetime = 2.4
 	p.preprocess = 0.5
 	var smoke_mesh := BoxMesh.new()
@@ -31,7 +31,7 @@ static func make_smoke(scale_f: float) -> CPUParticles3D:
 
 static func make_fire(scale_f: float) -> CPUParticles3D:
 	var p := CPUParticles3D.new()
-	p.amount = int(20 * scale_f)
+	p.amount = int(12 * scale_f)
 	p.lifetime = 0.7
 	var fire_mesh := BoxMesh.new()
 	fire_mesh.size = Vector3(0.22, 0.35, 0.22) * scale_f
@@ -88,35 +88,35 @@ static func flash_light(parent: Node3D, pos: Vector3, color: Color, energy: floa
 	tw.tween_callback(l.queue_free)
 
 static func muzzle_flash(parent: Node3D, pos: Vector3, dir: Vector3, power: float) -> void:
-	one_shot_burst(parent, pos + dir * 0.4, Color(1.0, 0.85, 0.4, 0.9), int(20 * power), 11.0 * power, 0.16, Vector3(0.18, 0.18, 0.18), Vector3.ZERO)
-	one_shot_burst(parent, pos + dir * 1.1, Color(1.0, 0.6, 0.2, 0.8), int(10 * power), 5.0 * power, 0.3, Vector3(0.3, 0.3, 0.3), Vector3.ZERO)
-	one_shot_burst(parent, pos + dir * 1.4, Color(0.78, 0.75, 0.70, 0.55), int(14 * power), 3.2, 1.6, Vector3(0.5, 0.5, 0.5), Vector3(0, 1.0, 0))
+	one_shot_burst(parent, pos + dir * 0.4, Color(1.0, 0.85, 0.4, 0.9), int(12 * power), 11.0 * power, 0.16, Vector3(0.18, 0.18, 0.18), Vector3.ZERO)
+	one_shot_burst(parent, pos + dir * 1.1, Color(1.0, 0.6, 0.2, 0.8), int(6 * power), 5.0 * power, 0.3, Vector3(0.3, 0.3, 0.3), Vector3.ZERO)
+	one_shot_burst(parent, pos + dir * 1.4, Color(0.78, 0.75, 0.70, 0.55), int(8 * power), 3.2, 1.6, Vector3(0.5, 0.5, 0.5), Vector3(0, 1.0, 0))
 	flash_light(parent, pos + dir * 1.2, Color(1.0, 0.75, 0.4), 3.2 * power, 0.22, 16.0)
 
 static func impact_sparks(parent: Node3D, pos: Vector3, normal: Vector3) -> void:
-	one_shot_burst(parent, pos + normal * 0.05, Color(1.0, 0.8, 0.35, 0.95), 16, 14.0, 0.35, Vector3(0.07, 0.07, 0.07), Vector3(0, -9.0, 0))
+	one_shot_burst(parent, pos + normal * 0.05, Color(1.0, 0.8, 0.35, 0.95), 10, 14.0, 0.35, Vector3(0.07, 0.07, 0.07), Vector3(0, -9.0, 0))
 
 static func armor_chips(parent: Node3D, pos: Vector3, normal: Vector3) -> void:
-	one_shot_burst(parent, pos + normal * 0.05, Color(0.75, 0.72, 0.65, 0.9), 10, 7.0, 0.5, Vector3(0.1, 0.08, 0.08), Vector3(0, -9.0, 0))
+	one_shot_burst(parent, pos + normal * 0.05, Color(0.75, 0.72, 0.65, 0.9), 8, 7.0, 0.5, Vector3(0.1, 0.08, 0.08), Vector3(0, -9.0, 0))
 
 static func dirt_puff(parent: Node3D, pos: Vector3) -> void:
-	one_shot_burst(parent, pos + Vector3(0, 0.2, 0), Color(0.5, 0.48, 0.42, 0.75), 18, 6.0, 0.9, Vector3(0.28, 0.28, 0.28), Vector3(0, -2.0, 0))
+	one_shot_burst(parent, pos + Vector3(0, 0.2, 0), Color(0.5, 0.48, 0.42, 0.75), 10, 6.0, 0.9, Vector3(0.28, 0.28, 0.28), Vector3(0, -2.0, 0))
 
 static func explosion(parent: Node3D, pos: Vector3, power: float) -> void:
-	one_shot_burst(parent, pos, Color(1.0, 0.7, 0.25, 0.95), int(26 * power), 11.0 * power, 0.55, Vector3(0.34, 0.34, 0.34), Vector3(0, 2.0, 0))
-	one_shot_burst(parent, pos + Vector3(0, 0.6, 0), Color(0.16, 0.15, 0.14, 0.7), int(22 * power), 4.5 * power, 2.1, Vector3(0.8, 0.8, 0.8) * power, Vector3(0, 2.8, 0))
-	one_shot_burst(parent, pos, Color(1.0, 0.95, 0.7, 0.9), int(12 * power), 17.0 * power, 0.22, Vector3(0.12, 0.12, 0.12), Vector3.ZERO)
-	one_shot_burst(parent, pos + Vector3(0, 0.2, 0), Color(0.45, 0.40, 0.32, 0.8), int(14 * power), 7.0, 1.1, Vector3(0.25, 0.25, 0.25), Vector3(0, -4.0, 0))
+	one_shot_burst(parent, pos, Color(1.0, 0.7, 0.25, 0.95), int(16 * power), 11.0 * power, 0.55, Vector3(0.34, 0.34, 0.34), Vector3(0, 2.0, 0))
+	one_shot_burst(parent, pos + Vector3(0, 0.6, 0), Color(0.16, 0.15, 0.14, 0.7), int(14 * power), 4.5 * power, 2.1, Vector3(0.8, 0.8, 0.8) * power, Vector3(0, 2.8, 0))
+	one_shot_burst(parent, pos, Color(1.0, 0.95, 0.7, 0.9), int(8 * power), 17.0 * power, 0.22, Vector3(0.12, 0.12, 0.12), Vector3.ZERO)
+	one_shot_burst(parent, pos + Vector3(0, 0.2, 0), Color(0.45, 0.40, 0.32, 0.8), int(8 * power), 7.0, 1.1, Vector3(0.25, 0.25, 0.25), Vector3(0, -4.0, 0))
 	flash_light(parent, pos + Vector3(0, 0.8, 0), Color(1.0, 0.6, 0.25), 2.6 * power, 0.35, 14.0 * power)
 
 static func big_detonation(parent: Node3D, pos: Vector3) -> void:
 	explosion(parent, pos, 2.4)
-	one_shot_burst(parent, pos + Vector3(0, 1.5, 0), Color(0.9, 0.35, 0.1, 0.8), 36, 13.0, 1.3, Vector3(0.45, 0.45, 0.45), Vector3(0, 6.5, 0))
-	one_shot_burst(parent, pos + Vector3(0, 2.5, 0), Color(0.12, 0.11, 0.10, 0.75), 26, 5.0, 3.2, Vector3(1.6, 1.6, 1.6), Vector3(0, 3.0, 0))
+	one_shot_burst(parent, pos + Vector3(0, 1.5, 0), Color(0.9, 0.35, 0.1, 0.8), 20, 13.0, 1.3, Vector3(0.45, 0.45, 0.45), Vector3(0, 6.5, 0))
+	one_shot_burst(parent, pos + Vector3(0, 2.5, 0), Color(0.12, 0.11, 0.10, 0.75), 14, 5.0, 3.2, Vector3(1.6, 1.6, 1.6), Vector3(0, 3.0, 0))
 	flash_light(parent, pos + Vector3(0, 1.2, 0), Color(1.0, 0.55, 0.2), 6.0, 0.6, 26.0)
 
 static func debris_puff(parent: Node3D, pos: Vector3) -> void:
-	one_shot_burst(parent, pos, Color(0.55, 0.5, 0.42, 0.9), 14, 5.0, 0.7, Vector3(0.2, 0.2, 0.2), Vector3(0, -7.0, 0))
+	one_shot_burst(parent, pos, Color(0.55, 0.5, 0.42, 0.9), 8, 5.0, 0.7, Vector3(0.2, 0.2, 0.2), Vector3(0, -7.0, 0))
 
 static func _blob_texture() -> ImageTexture:
 	var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)

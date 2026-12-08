@@ -212,6 +212,10 @@ func _build_settings(root: Control) -> void:
 		s.shadows = v
 		s.save_settings()
 		game.apply_video_settings())
+	y = _add_check(panel, "BLOOM FX (SLOW)", Vector2(24, y), s.glow, func(v):
+		s.glow = v
+		s.save_settings()
+		game.apply_video_settings())
 	y = _add_check(panel, "HAPTIC FEEDBACK", Vector2(24, y), s.haptics, func(v):
 		s.haptics = v
 		s.save_settings())

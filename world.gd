@@ -65,6 +65,9 @@ func _build_environment() -> void:
 func set_shadows(on: bool) -> void:
 	_shadow_light.shadow_enabled = on
 
+func set_post_fx(on: bool) -> void:
+	_env.environment.glow_enabled = on
+
 func _build_ground() -> void:
 	var mi := MeshInstance3D.new()
 	var plane := PlaneMesh.new()

@@ -5,6 +5,7 @@ extends RefCounted
 const PATH := "user://panzerwagen.cfg"
 
 var shadows := false
+var glow := false
 var effects_level := 1
 var music_volume := 0.6
 var sfx_volume := 0.9
@@ -19,6 +20,7 @@ func load_settings() -> void:
 	if cfg.load(PATH) != OK:
 		return
 	shadows = cfg.get_value("video", "shadows", shadows)
+	glow = cfg.get_value("video", "glow", glow)
 	effects_level = cfg.get_value("video", "effects_level", effects_level)
 	music_volume = cfg.get_value("audio", "music_volume", music_volume)
 	sfx_volume = cfg.get_value("audio", "sfx_volume", sfx_volume)
@@ -31,6 +33,7 @@ func load_settings() -> void:
 func save_settings() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("video", "shadows", shadows)
+	cfg.set_value("video", "glow", glow)
 	cfg.set_value("video", "effects_level", effects_level)
 	cfg.set_value("audio", "music_volume", music_volume)
 	cfg.set_value("audio", "sfx_volume", sfx_volume)

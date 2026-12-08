@@ -33,8 +33,8 @@ func setup(def: Dictionary, pos: Vector3, velocity: Vector3, owner_tank: Tank) -
 	add_child(tracer)
 
 	trail = CPUParticles3D.new()
-	trail.amount = 34
-	trail.lifetime = 1.1
+	trail.amount = 16
+	trail.lifetime = 0.8
 	var trail_mesh := BoxMesh.new()
 	trail_mesh.size = Vector3(0.10, 0.10, 0.10)
 	var tmat := StandardMaterial3D.new()
@@ -54,8 +54,8 @@ func setup(def: Dictionary, pos: Vector3, velocity: Vector3, owner_tank: Tank) -
 	add_child(trail)
 
 	var dark := CPUParticles3D.new()
-	dark.amount = 16
-	dark.lifetime = 1.6
+	dark.amount = 8
+	dark.lifetime = 1.1
 	var dark_mesh := BoxMesh.new()
 	dark_mesh.size = Vector3(0.16, 0.16, 0.16)
 	var dmat := StandardMaterial3D.new()

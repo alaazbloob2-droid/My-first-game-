@@ -98,6 +98,8 @@ func apply(data: Dictionary) -> void:
 	game.story.side_state = data.get("side_quests", {})
 	if data.has("pos"):
 		var p: Array = data["pos"]
-		game.player.position = Vector3(p[0], p[1] + 1.0, p[2])
+		var pos := Vector3(float(p[0]), float(p[1]) + 1.0, float(p[2]))
+		if pos.y > game.world.ground_height(pos) - 2.0:
+			game.player.position = pos
 	if data.has("structures"):
 		game.structures.deserialize(data["structures"])

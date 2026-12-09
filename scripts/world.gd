@@ -40,11 +40,14 @@ func box(parent: Node3D, pos: Vector3, size: Vector3, col: Color, rough := 0.95,
 	mi.position = pos
 	parent.add_child(mi)
 	if col_shape:
+		var body := StaticBody3D.new()
+		body.position = pos
 		var cs := CollisionShape3D.new()
 		var sh := BoxShape3D.new()
 		sh.size = size
 		cs.shape = sh
-		mi.add_child(cs)
+		body.add_child(cs)
+		parent.add_child(body)
 	return mi
 
 func ground_height(p: Vector3) -> float:
@@ -64,10 +67,12 @@ func _build_ground() -> void:
 	mi.mesh = pm
 	mi.material_override = _mat(Color(0.36, 0.34, 0.30), 1.0)
 	ground_root.add_child(mi)
+	var body := StaticBody3D.new()
+	ground_root.add_child(body)
 	var cs := CollisionShape3D.new()
 	var sh := WorldBoundaryShape3D.new()
 	cs.shape = sh
-	mi.add_child(cs)
+	body.add_child(cs)
 
 func _build_hill() -> void:
 	var levels := [[55.0, 12.0], [70.0, 10.0], [90.0, 7.0], [115.0, 3.5]]
@@ -85,12 +90,15 @@ func _build_hill() -> void:
 		cyl.position = Vector3(0, -0.5, 0)
 		cyl.rotation.y = randf() * TAU
 		ground_root.add_child(cyl)
+		var body := StaticBody3D.new()
+		body.position = cyl.position
+		ground_root.add_child(body)
 		var cs := CollisionShape3D.new()
 		var sh := CylinderShape3D.new()
 		sh.radius = r
 		sh.height = h * 2.0 + 1.0
 		cs.shape = sh
-		cyl.add_child(cs)
+		body.add_child(cs)
 	for i in 10:
 		var k := float(i) / 10.0
 		var ang := deg_to_rad(35.0)

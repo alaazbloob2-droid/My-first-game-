@@ -276,6 +276,9 @@ func damage(idx: int, dmg: float) -> void:
 		var node: Node3D = s["node"]
 		node.scale = Vector3(1, 0.25, 1)
 		node.rotation.z = randf_range(-0.2, 0.2)
+		for c in node.get_children():
+			if c is StaticBody3D:
+				c.queue_free()
 		s["hp"] = 0.0
 		s["destroyed"] = true
 		game.audio.sfx_3d("boom-2", s["pos"], 120.0, -4.0)

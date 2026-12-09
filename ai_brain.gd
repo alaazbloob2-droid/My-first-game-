@@ -91,7 +91,23 @@ func tick(dt: float) -> void:
 	_pick_target(enemies, dt)
 	_update_aim(dt)
 	_update_movement(dt)
+	_unstick(dt)
 	_weapons(dt)
+
+var _stuck_t := 0.0
+
+## Reverse-and-turn escape when a tank shoves into terrain, wrecks or
+## friendly armour while driving.
+func _unstick(dt: float) -> void:
+	if tank.throttle_in > 0.4 and absf(tank.forward_speed) < 0.3:
+		_stuck_t += dt
+	else:
+		_stuck_t = 0.0
+	if _stuck_t > 2.0:
+		tank.steer_in = 0.8 if hash(tank.name) % 2 == 0 else -0.8
+		tank.throttle_in = -0.5
+		if _stuck_t > 3.5:
+			_stuck_t = 0.0
 
 func _pick_target(enemies: Array, dt: float) -> void:
 	target_memory = maxf(0.0, target_memory - dt)
@@ -159,7 +175,7 @@ func _update_aim(dt: float) -> void:
 	error_timer -= dt
 	if error_timer <= 0.0:
 		error_timer = lerpf(1.4, 0.35, skill)
-		var spread := lerpf(3.2, 0.25, skill)
+		var spread := lerpf(2.6, 0.3, skill)
 		if target == null:
 			spread *= 0.4
 		if tank.forward_speed > 4.0:
@@ -190,7 +206,9 @@ func _update_movement(dt: float) -> void:
 			_drive_to(goal, 0.85, dt)
 		Stance.HOLD, Stance.SNIPER:
 			var d := 1e9 if target == null else my_pos.distance_to(target.global_position)
-			if d < preferred_range * 0.6:
+			if target != null and d > preferred_range * 0.9:
+				_drive_to(target.global_position, 0.55, dt)
+			elif d < preferred_range * 0.6:
 				_drive_to(my_pos + (my_pos - threat).normalized() * 40.0, 0.5, dt)
 			elif target == null and goal_timer <= 0.0:
 				goal_timer = 8.0
@@ -241,9 +259,10 @@ func _choose_stance() -> int:
 	if crew_lost >= 2 and caution > 0.4:
 		return Stance.COVER
 	if target == null:
-		if camp > 0.7 and hold_pos != Vector3.ZERO and my_pos.distance_to(hold_pos) < 60.0:
+		var elapsed: float = 900.0 - match_dir.match_time if match_dir != null else 0.0
+		if camp > 0.7 and elapsed > 45.0 and hold_pos != Vector3.ZERO and my_pos.distance_to(hold_pos) < 60.0:
 			return Stance.HOLD
-		return Stance.ADVANCE if randf() > camp * 0.5 else Stance.HOLD
+		return Stance.ADVANCE
 	var d: float = my_pos.distance_to(target.global_position)
 	if d > preferred_range * 1.4 and patience > 0.6:
 		return Stance.SNIPER
@@ -256,11 +275,22 @@ func _choose_stance() -> int:
 	return Stance.ADVANCE
 
 func _advance_goal(my_pos: Vector3, threat: Vector3) -> Vector3:
-	if match_dir != null:
+	var dir := Vector3.ZERO
+	if target_memory > 0.0:
+		dir = threat - my_pos
+		dir.y = 0.0
+		if dir.length() > 60.0:
+			dir = dir.normalized()
+		else:
+			dir = Vector3.ZERO
+	if dir == Vector3.ZERO:
+		dir = Vector3(0, 0, -1.0 if tank.team == 0 else 1.0)
+	if match_dir != null and randf() < 0.5:
 		var obj: Vector3 = match_dir.objective_for(tank)
 		if obj.distance_to(my_pos) > 40.0:
 			return obj
-	return world.random_settlement_point()
+	var side := Vector3(0, 1, 0).cross(dir) * randf_range(-240.0, 240.0)
+	return my_pos + dir * 420.0 + side
 
 func _strafe(dt: float) -> float:
 	return sin(Time.get_ticks_msec() / 900.0 + hash(tank.name) % 10) * 0.3
@@ -325,8 +355,8 @@ func _weapons(dt: float) -> void:
 		elif mech == "he" and probe.get("result", "") == "pen" and d > 150.0 and randf() < 0.02:
 			pass
 
-	var aimed := absf(wrapf(tank.aim_yaw_target - tank.turret_yaw, -PI, PI)) < deg_to_rad(1.2) \
-		and absf(tank.aim_pitch_target - tank.gun_pitch) < 1.0
+	var aimed := absf(wrapf(tank.aim_yaw_target - tank.turret_yaw, -PI, PI)) < deg_to_rad(2.0) \
+		and absf(tank.aim_pitch_target - tank.gun_pitch) < 1.6
 	var los_ok: bool = not world.los_blocked(tank.gun_pivot_global(), target.global_position + Vector3(0, 1.0, 0))
 	var ready := tank.reload_left <= 0.0 and tank.can_fire
 	if OS.get_environment("PW_DEBUG") != "":
@@ -361,7 +391,7 @@ func probe_gate(d: float) -> bool:
 		return true
 	if res == "nonpen" and patience > 0.75:
 		return randf() < 0.1
-	return randf() < 0.5
+	return randf() < 0.65
 
 func _switch_shell(d: float) -> bool:
 	var gun: Dictionary = tank.gun

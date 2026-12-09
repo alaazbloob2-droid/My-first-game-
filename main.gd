@@ -441,6 +441,20 @@ func _movetest() -> void:
 				movers += 1
 	print("MOVETEST: ai_count=", match_dir.ai_tanks.size(), " movers=", movers, " max_move=%.1f" % max_move)
 	print("MOVETEST: cam_follow_dist=%.1f scope_err=%.1f" % [cam_dist, scope_err])
+	var combat := false
+	for check in 6:
+		await get_tree().create_timer(15.0).timeout
+		var st: Dictionary = match_dir.team_status()
+		var tickets_left: int = int(st["blue_tickets"]) + int(st["red_tickets"])
+		print("MOVETEST: t+%d status=%s feed=%d" % [(check + 1) * 15, st, hud.kill_feed.size()])
+		if hud.kill_feed.size() > 0 or tickets_left < 80:
+			combat = true
+			break
+	print("MOVETEST: combat=", combat, " feed=", hud.kill_feed.size())
+	if not combat:
+		print("MOVETEST: FAIL no contact after 90s")
+		get_tree().quit(1)
+		return
 	print("MOVETEST: PASS")
 	get_tree().quit(0)
 

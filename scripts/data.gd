@@ -289,8 +289,6 @@ const STORY := [
 		"text": ["You carried Wexler through the fire. The helicopter lifts heavy and slow — and full.", "Stork: Nice of you to join us. All souls aboard. Let's go home.",
 			"Wexler: ...told you I'd finish the fuel line. Tell the pilot to watch the torque.", "ENDING: NO ONE LEFT BEHIND"],
 		"cam": "end"},
-],
-		"cam": "end"},
 ]
 
 const SIDE_QUESTS := [

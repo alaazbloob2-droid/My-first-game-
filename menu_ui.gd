@@ -34,9 +34,24 @@ var _rp_bar: ColorRect
 var _prev_btn: Button
 var _next_btn: Button
 var _action_btn: Button
-var _tree_panel: Panel
 var _modules_panel: Panel
 var _modules_title: Label
+var research_panel: Control
+var _res_nation := ""
+var _res_pick := ""
+var _res_nation_btns := {}
+var _res_silver: Label
+var _res_freerp: Label
+var _res_name: Label
+var _res_status: Label
+var _res_req: Label
+var _res_rp_bg: ColorRect
+var _res_rp_bar: ColorRect
+var _res_focus_btn: Button
+var _res_buy_btn: Button
+var _res_free_btn: Button
+var _res_cols: Control
+var _strip_btns := {}
 
 var garage: Control
 var settings_panel: Control
@@ -63,6 +78,8 @@ func build() -> void:
 	_build_profile(profile_panel)
 	store_panel = _full_rect_control()
 	_build_store(store_panel)
+	research_panel = _full_rect_control()
+	_build_research(research_panel)
 	pause_panel = _full_rect_control()
 	_build_pause(pause_panel)
 	show_page("garage")
@@ -240,10 +257,8 @@ func _build_garage(root: Control) -> void:
 		ib.anchor_left = 1.0
 		ib.anchor_right = 1.0
 		ib.pressed.connect(func(): show_page(String(item).to_lower()))
+		_strip_btns[String(item).to_lower()] = ib
 		sy2 += 52.0
-
-	_tree_panel = _panel(root, Rect2(Vector2(404, 140), Vector2(280, 370)))
-	_tree_panel.name = "TechTree"
 
 	_modules_panel = _panel(root, Rect2(Vector2(120, 90), Vector2(560, 400)))
 	_modules_panel.name = "ModulesPanel"
@@ -290,6 +305,8 @@ func _convert_free_rp() -> void:
 	var id := _current_id()
 	if id != "" and p.convert_free_rp(id, 100.0):
 		refresh_garage()
+		if current_page == "research":
+			refresh_research()
 
 func _current_id() -> String:
 	var ids := _tree_ids()
@@ -326,18 +343,19 @@ func _select_nation(nation: String) -> void:
 	_tank_index = 0
 	refresh_garage()
 
+func _style_tab(b: Button, active: bool) -> void:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.55, 0.42, 0.16, 0.95) if active else Color(0.16, 0.2, 0.15, 0.95)
+	sb.border_color = COL_GOLD if active else COL_LINE
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(10)
+	b.add_theme_stylebox_override("normal", sb)
+	b.add_theme_stylebox_override("hover", sb)
+	b.add_theme_stylebox_override("pressed", sb)
+
 func _refresh_tabs() -> void:
 	for nation in _nation_btns:
-		var b: Button = _nation_btns[nation]
-		var active: bool = nation == _nation
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.55, 0.42, 0.16, 0.95) if active else Color(0.16, 0.2, 0.15, 0.95)
-		sb.border_color = COL_GOLD if active else COL_LINE
-		sb.set_border_width_all(2)
-		sb.set_corner_radius_all(10)
-		b.add_theme_stylebox_override("normal", sb)
-		b.add_theme_stylebox_override("hover", sb)
-		b.add_theme_stylebox_override("pressed", sb)
+		_style_tab(_nation_btns[nation], nation == _nation)
 
 func refresh_garage() -> void:
 	if game == null:
@@ -364,7 +382,6 @@ func refresh_garage() -> void:
 		_rp_bar.visible = false
 		_battle_btn.disabled = true
 		_action_btn.disabled = true
-		_fill_tree(p)
 		return
 	_rp_bg.visible = true
 	_rp_bar.visible = true
@@ -417,66 +434,256 @@ func refresh_garage() -> void:
 		_action_btn.text = "SET RP TARGET" if p.rp_focus != id else "RP TARGET SET"
 		_battle_btn.disabled = true
 		_action_btn.disabled = false
-	_fill_tree(p)
 
-func _fill_tree(p: PlayerProgress) -> void:
-	for c in _tree_panel.get_children():
-		c.queue_free()
-	var lines: Array = GameData.LINES.get(_nation, [])
-	if lines.is_empty():
-		lines = [{"id": "all", "name": String(_nation), "tanks": _tree_ids()}]
-	var y := 14.0
-	for line in lines:
-		var lbl := Label.new()
-		lbl.text = String(line["name"]).to_upper()
-		lbl.position = Vector2(14, y)
-		lbl.add_theme_font_size_override("font_size", 12)
-		lbl.add_theme_color_override("font_color", COL_GOLD)
-		lbl.set_meta("tree_label", true)
-		_tree_panel.add_child(lbl)
-		y += 22.0
+# ---------------------------------------------------------------- research ---
+
+func _build_research(root: Control) -> void:
+	var bg := ColorRect.new()
+	bg.color = Color(0.05, 0.06, 0.05, 0.97)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.add_child(bg)
+	_label(root, "R E S E A R C H", Vector2(24, 14), 22, COL_GOLD)
+	_res_silver = _label(root, "", Vector2(820, 22), 15, COL_GOLD)
+	_res_freerp = _label(root, "", Vector2(980, 22), 15, Color(0.4, 0.75, 0.95))
+	var back := _button(root, "BACK", Vector2(1136, 12), Vector2(120, 40), 15)
+	back.pressed.connect(func(): show_page("garage"))
+	var nx := 24.0
+	for nation in GameData.TREES:
+		var w: float = maxf(110.0, 44.0 + 11.0 * String(nation).length())
+		var tb := _button(root, String(nation).to_upper(), Vector2(nx, 62), Vector2(w, 36), 14)
+		var captured: String = nation
+		tb.pressed.connect(func(): _select_research_nation(captured))
+		_res_nation_btns[nation] = tb
+		nx += w + 10.0
+	_res_cols = Control.new()
+	_res_cols.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_res_cols.position = Vector2.ZERO
+	root.add_child(_res_cols)
+	var bar := _panel(root, Rect2(Vector2(16, 606), Vector2(1248, 100)))
+	_res_name = _label(bar, "", Vector2(20, 10), 19, COL_TXT)
+	_res_status = _label(bar, "", Vector2(20, 40), 14, COL_DIM)
+	_res_req = _label(bar, "", Vector2(20, 62), 13, Color(0.95, 0.55, 0.3))
+	_res_rp_bg = ColorRect.new()
+	_res_rp_bg.position = Vector2(470, 46)
+	_res_rp_bg.size = Vector2(300, 12)
+	_res_rp_bg.color = Color(0.1, 0.12, 0.1)
+	bar.add_child(_res_rp_bg)
+	_res_rp_bar = ColorRect.new()
+	_res_rp_bar.position = Vector2(470, 46)
+	_res_rp_bar.size = Vector2(0, 12)
+	_res_rp_bar.color = Color(0.4, 0.75, 0.95)
+	bar.add_child(_res_rp_bar)
+	_res_focus_btn = _button(bar, "SET RP TARGET", Vector2(640, 28), Vector2(190, 44), 14)
+	_res_focus_btn.pressed.connect(_research_focus)
+	_res_buy_btn = _button(bar, "BUY", Vector2(842, 28), Vector2(180, 44), 14, true)
+	_res_buy_btn.pressed.connect(_research_buy)
+	_res_free_btn = _button(bar, "+100 FREE RP", Vector2(1034, 28), Vector2(180, 44), 14)
+	_res_free_btn.pressed.connect(_research_free_rp)
+
+func _select_research_nation(nation: String) -> void:
+	_res_nation = nation
+	_res_pick = ""
+	refresh_research()
+
+func _research_prereq(tank_id: String) -> String:
+	var line_info: Dictionary = GameData.tank_line(tank_id)
+	if line_info.is_empty():
+		return ""
+	var tanks: Array = line_info["line"]["tanks"]
+	var k := tanks.find(tank_id)
+	if k <= 0:
+		return ""
+	return String(tanks[k - 1])
+
+func _research_ready(tank_id: String) -> bool:
+	var prev := _research_prereq(tank_id)
+	return prev == "" or game.progress.is_researched(prev)
+
+func _research_pick_or_default() -> String:
+	if _res_pick != "" and GameData.TANKS.has(_res_pick):
+		return _res_pick
+	var p: PlayerProgress = game.progress
+	if p.rp_focus != "" and String(GameData.tank_entry(p.rp_focus).get("nation", "")) == _res_nation:
+		return p.rp_focus
+	for line in GameData.LINES.get(_res_nation, []):
 		for tid in line["tanks"]:
-			var data: Dictionary = GameData.tank_entry(tid)
-			var owned: bool = p.is_owned(tid)
-			var researched: bool = p.is_researched(tid)
-			var focus: bool = p.rp_focus == tid and not researched
-			var chip := _button(_tree_panel, "", Vector2(14, y), Vector2(252, 34), 12)
-			var sb := StyleBoxFlat.new()
-			if owned:
-				sb.bg_color = Color(0.35, 0.3, 0.12, 0.95)
-				sb.border_color = COL_GOLD
-			elif researched:
-				sb.bg_color = Color(0.12, 0.2, 0.28, 0.95)
-				sb.border_color = Color(0.4, 0.75, 0.95)
-			elif focus:
-				sb.bg_color = Color(0.1, 0.22, 0.14, 0.95)
-				sb.border_color = Color(0.45, 0.8, 0.5)
-			else:
-				sb.bg_color = Color(0.1, 0.12, 0.1, 0.95)
-				sb.border_color = COL_LINE
-			sb.set_border_width_all(2)
-			sb.set_corner_radius_all(8)
-			chip.add_theme_stylebox_override("normal", sb)
-			chip.add_theme_stylebox_override("hover", sb)
-			chip.add_theme_stylebox_override("pressed", sb)
-			var state := ""
-			if owned:
-				state = "*"
-			elif researched:
-				state = " BUY"
-			elif focus:
-				state = " RP>"
-			var lvl := int(data.get("level", data.get("tier", 1)))
-			chip.text = "L%d  %s%s" % [lvl, data["name"], state]
-			var captured: String = tid
-			chip.pressed.connect(func():
-				var ids2 := _tree_ids()
-				var k := ids2.find(captured)
-				if k >= 0:
-					_tank_index = k
-				refresh_garage())
-			y += 40.0
-		y += 8.0
+			if not p.is_researched(tid):
+				return String(tid)
+	var ids: Array = GameData.TREES.get(_res_nation, [])
+	return String(ids[0]) if not ids.is_empty() else ""
+
+func _research_chip_line(parent: Control, tid: String, pos: Vector2, width: float, picked: bool) -> void:
+	var p: PlayerProgress = game.progress
+	var data: Dictionary = GameData.tank_entry(tid)
+	var owned: bool = p.is_owned(tid)
+	var researched: bool = p.is_researched(tid)
+	var focus: bool = p.rp_focus == tid and not researched
+	var ready := _research_ready(tid)
+	var chip := _button(parent, "", pos, Vector2(width, 50), 13)
+	var sb := StyleBoxFlat.new()
+	if picked:
+		sb.bg_color = Color(0.24, 0.26, 0.14, 0.98)
+		sb.border_color = Color(1.0, 0.85, 0.45)
+	elif owned:
+		sb.bg_color = Color(0.35, 0.3, 0.12, 0.95)
+		sb.border_color = COL_GOLD
+	elif researched:
+		sb.bg_color = Color(0.12, 0.2, 0.28, 0.95)
+		sb.border_color = Color(0.4, 0.75, 0.95)
+	elif focus:
+		sb.bg_color = Color(0.1, 0.22, 0.14, 0.95)
+		sb.border_color = Color(0.45, 0.8, 0.5)
+	else:
+		sb.bg_color = Color(0.1, 0.12, 0.1, 0.95)
+		sb.border_color = COL_LINE
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(8)
+	chip.add_theme_stylebox_override("normal", sb)
+	chip.add_theme_stylebox_override("hover", sb)
+	chip.add_theme_stylebox_override("pressed", sb)
+	var lvl := int(data.get("level", data.get("tier", 1)))
+	var mark := ""
+	if owned:
+		mark = "  [OWNED]"
+	elif researched:
+		mark = "  [BUY]"
+	elif focus:
+		mark = "  [RP]"
+	elif not ready:
+		mark = "  [LOCKED]"
+	chip.text = "L%d  %s%s" % [lvl, data["name"], mark]
+	if not owned and not researched:
+		var need := p.rp_needed(tid)
+		var have := int(p.rp_progress(tid))
+		var pb := ColorRect.new()
+		pb.position = Vector2(8, 42)
+		pb.size = Vector2((width - 16.0) * clampf(float(have) / maxf(1.0, float(need)), 0.0, 1.0), 4)
+		pb.color = Color(0.4, 0.75, 0.95) if ready else Color(0.45, 0.47, 0.44)
+		chip.add_child(pb)
+	var captured: String = tid
+	chip.pressed.connect(func(): _pick_research(captured))
+
+func _pick_research(tid: String) -> void:
+	_res_pick = tid
+	_nation = String(GameData.tank_entry(tid).get("nation", _nation))
+	var ids := _tree_ids()
+	var k := ids.find(tid)
+	if k >= 0:
+		_tank_index = k
+	refresh_research()
+	refresh_garage()
+
+func _research_focus() -> void:
+	var p: PlayerProgress = game.progress
+	var tid := _research_pick_or_default()
+	if tid == "" or not _research_ready(tid) or p.is_researched(tid):
+		return
+	p.set_rp_focus(tid)
+	refresh_research()
+	refresh_garage()
+
+func _research_buy() -> void:
+	var p: PlayerProgress = game.progress
+	var tid := _research_pick_or_default()
+	if tid == "":
+		return
+	if p.is_owned(tid):
+		p.select_tank(tid)
+		tank_selected.emit(tid)
+	elif p.is_researched(tid):
+		p.buy_tank(tid)
+	refresh_research()
+	refresh_garage()
+
+func _research_free_rp() -> void:
+	var p: PlayerProgress = game.progress
+	var tid := _research_pick_or_default()
+	if tid != "" and not p.is_researched(tid) and _research_ready(tid):
+		p.convert_free_rp(tid, 100.0)
+	refresh_research()
+	refresh_garage()
+
+func refresh_research() -> void:
+	if game == null:
+		return
+	if _res_nation == "" or not GameData.TREES.has(_res_nation):
+		_res_nation = GameData.TREES.keys()[0]
+	var p: PlayerProgress = game.progress
+	for nation in _res_nation_btns:
+		_style_tab(_res_nation_btns[nation], nation == _res_nation)
+	_res_silver.text = "SILVER  %d" % p.silver
+	_res_freerp.text = "FREE RP  %d" % int(p.free_rp)
+	for c in _res_cols.get_children():
+		c.queue_free()
+	var lines: Array = GameData.LINES.get(_res_nation, [])
+	if lines.is_empty():
+		lines = [{"id": "all", "name": String(_res_nation), "tanks": GameData.TREES.get(_res_nation, [])}]
+	var ncols: int = lines.size()
+	var gap := 10.0
+	var colw := (1280.0 - 32.0 - gap * float(ncols - 1)) / float(ncols)
+	var pick := _research_pick_or_default()
+	for i in range(ncols):
+		var line: Dictionary = lines[i]
+		var cx := 16.0 + float(i) * (colw + gap)
+		var col := _panel(_res_cols, Rect2(Vector2(cx, 110), Vector2(colw, 484)))
+		var hdr := _label(col, String(line["name"]).to_upper(), Vector2(12, 8), 12, COL_GOLD)
+		hdr.custom_minimum_size = Vector2(colw - 24.0, 0)
+		var cy := 34.0
+		for tid in line["tanks"]:
+			_research_chip_line(col, String(tid), Vector2(10, cy), colw - 20.0, String(tid) == pick)
+			cy += 58.0
+	var data: Dictionary = GameData.tank_entry(pick) if pick != "" else {}
+	if data.is_empty():
+		_res_name.text = "NOTHING TO RESEARCH"
+		_res_status.text = ""
+		_res_req.text = ""
+		_res_rp_bg.visible = false
+		_res_rp_bar.visible = false
+		_res_focus_btn.disabled = true
+		_res_buy_btn.disabled = true
+		_res_free_btn.disabled = true
+		return
+	_res_rp_bg.visible = true
+	_res_rp_bar.visible = true
+	_res_name.text = "L%d  %s  -  %s" % [int(data.get("level", data.get("tier", 1))), String(data["name"]), String(data["role"])]
+	_res_focus_btn.disabled = false
+	_res_buy_btn.disabled = false
+	_res_free_btn.disabled = false
+	if p.is_owned(pick):
+		_res_status.text = "IN THE GARAGE" if p.selected == pick else "OWNED"
+		_res_req.text = ""
+		_res_rp_bg.visible = false
+		_res_rp_bar.visible = false
+		_res_focus_btn.disabled = true
+		_res_free_btn.disabled = true
+		_res_buy_btn.text = "SELECT"
+		_res_buy_btn.disabled = p.selected == pick
+	elif p.is_researched(pick):
+		var cost := p.tank_cost(pick)
+		_res_status.text = "RESEARCHED"
+		_res_req.text = ""
+		_res_rp_bg.visible = false
+		_res_rp_bar.visible = false
+		_res_focus_btn.disabled = true
+		_res_free_btn.disabled = true
+		_res_buy_btn.text = "BUY  %d SILVER" % cost
+		_res_buy_btn.disabled = p.silver < cost or p.owned.size() >= p.slots
+	else:
+		var need := p.rp_needed(pick)
+		var have := int(p.rp_progress(pick))
+		var ready := _research_ready(pick)
+		_res_status.text = "RESEARCH  %d / %d RP" % [have, need]
+		_res_rp_bar.size = Vector2(300.0 * clampf(float(have) / maxf(1.0, float(need)), 0.0, 1.0), 12)
+		_res_focus_btn.text = "RP TARGET SET" if p.rp_focus == pick else "SET RP TARGET"
+		_res_focus_btn.disabled = not ready or p.rp_focus == pick
+		_res_buy_btn.text = "BUY"
+		_res_buy_btn.disabled = true
+		_res_free_btn.disabled = not ready
+		if ready:
+			_res_req.text = ""
+		else:
+			var prev := _research_prereq(pick)
+			_res_req.text = "LOCKED  -  RESEARCH %s FIRST" % String(GameData.tank_entry(prev).get("name", prev)) if prev != "" else "LOCKED"
 
 func _fill_modules(tank_id: String) -> void:
 	for c in _modules_panel.get_children():
@@ -638,10 +845,10 @@ func _build_settings(root: Control) -> void:
 
 	var back := _button(panel, "BACK", Vector2(220, 520), Vector2(160, 50), 18)
 	back.pressed.connect(func():
-		if game.state == game.STATE_BATTLE:
-			show_page("pause")
+		if game.state == game.STATE_MENU:
+			show_page("garage")
 		else:
-			show_page("garage"))
+			show_page("pause"))
 
 func _add_check(parent: Control, text: String, pos: Vector2, value: bool, on_change: Callable) -> float:
 	var c := CheckButton.new()
@@ -696,10 +903,10 @@ GUNNERY
 	l.custom_minimum_size = Vector2(750, 480)
 	var back := _button(panel, "BACK", Vector2(320, 550), Vector2(160, 50), 18)
 	back.pressed.connect(func():
-		if game.state == game.STATE_BATTLE:
-			show_page("pause")
+		if game.state == game.STATE_MENU:
+			show_page("garage")
 		else:
-			show_page("garage"))
+			show_page("pause"))
 
 # ------------------------------------------------------------------- pause ---
 
@@ -712,7 +919,6 @@ func _build_pause(root: Control) -> void:
 	_label(panel, "PAUSED", Vector2(90, 16), 24, COL_TXT)
 	var resume := _button(panel, "RESUME", Vector2(50, 70), Vector2(200, 48), 17)
 	resume.pressed.connect(func():
-		show_page("garage")
 		game.toggle_pause())
 	var st := _button(panel, "SETTINGS", Vector2(50, 130), Vector2(200, 48), 17)
 	st.pressed.connect(func(): show_page("settings"))
@@ -727,14 +933,19 @@ func _build_pause(root: Control) -> void:
 
 func show_page(page: String) -> void:
 	current_page = page
-	garage.visible = page == "garage" or page == "hangar" or page == "research"
+	garage.visible = page == "garage" or page == "hangar"
+	research_panel.visible = page == "research"
 	settings_panel.visible = page == "settings"
 	controls_panel.visible = page == "controls"
 	pause_panel.visible = page == "pause"
 	profile_panel.visible = page == "profile"
 	store_panel.visible = page == "store"
-	if page == "garage" or page == "hangar" or page == "research":
+	for key in _strip_btns:
+		_style_tab(_strip_btns[key], key == page)
+	if page == "garage" or page == "hangar":
 		refresh_garage()
+	elif page == "research":
+		refresh_research()
 	elif page == "profile":
 		refresh_profile()
 	elif page == "store":
@@ -742,7 +953,8 @@ func show_page(page: String) -> void:
 
 func is_menu_visible() -> bool:
 	return garage.visible or settings_panel.visible or controls_panel.visible \
-		or pause_panel.visible or profile_panel.visible or store_panel.visible
+		or pause_panel.visible or profile_panel.visible or store_panel.visible \
+		or research_panel.visible
 
 func _build_profile(root: Control) -> void:
 	var bg := ColorRect.new()

@@ -133,5 +133,14 @@ func toggle_scope() -> void:
 func on_hud_fire() -> void:
 	attempt_fire()
 
+## Drag-to-aim while holding FIRE or MG: same sensitivity curve as the
+## open-screen aim drag so holding fire and sliding tracks the target.
+func apply_aim_drag(rel: Vector2) -> void:
+	if rig == null or game == null:
+		return
+	var sens: float = AIM_SENS * (0.55 + 0.45 * rig.target_dist / CameraRig.DIST_MAX) \
+		* game.settings.aim_sensitivity * rig.fov_zoom_factor()
+	rig.add_aim(rel.x * sens, rel.y * sens * AIM_VERT_MULT, game.settings.invert_y)
+
 func on_hud_shell() -> void:
 	toggle_shell()

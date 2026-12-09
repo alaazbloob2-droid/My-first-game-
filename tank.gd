@@ -73,7 +73,7 @@ func up(key: String) -> float:
 	return float(data.get("upgrades", {}).get(key, 1.0))
 
 func base_dispersion() -> float:
-	return 0.35 * up("dispersion_mult")
+	return 0.12 * up("dispersion_mult")
 
 ## Visual LOD: 0 = full GLB, 1 = merged proxy, 2 = proxy + no particles.
 func set_visual_lod(mode: int) -> void:
@@ -778,7 +778,7 @@ func reload_fraction() -> float:
 	return 1.0 - clampf(reload_left / maxf(0.01, reload_time()), 0.0, 1.0)
 
 func movement_dispersion() -> float:
-	return absf(forward_speed) * 0.10 + absf(yaw_rate) * 0.6
+	return absf(forward_speed) * 0.05 + absf(yaw_rate) * 0.3
 
 func try_fire() -> Dictionary:
 	if not alive or reload_left > 0.0 or not can_fire:
@@ -787,7 +787,7 @@ func try_fire() -> Dictionary:
 		return {}
 	var spread_deg := dispersion + movement_dispersion()
 	if modules.has("gun") and modules["gun"]["hp"] < modules["gun"]["max"] * 0.5:
-		spread_deg += 1.4
+		spread_deg += 0.7
 	var muzzle := model.muzzle()
 	var mpos := muzzle.global_position
 	var basis := muzzle.global_transform.basis
@@ -804,7 +804,7 @@ func try_fire() -> Dictionary:
 		sh["blast_radius"] = float(sh["blast_radius"]) * up("blast_mult")
 	var speed: float = sh["vel"] * rng.randf_range(0.98, 1.02)
 	reload_left = reload_time()
-	dispersion = minf(dispersion + 0.8, 2.2)
+	dispersion = minf(dispersion + 0.3, 0.85)
 	model.fire_feedback(0.6 + 0.4 * (sh["caliber"] / 120.0))
 	var shot := {
 		"pos": mpos, "dir": dir, "vel": dir * speed, "shell": sh, "owner": self,
@@ -828,7 +828,7 @@ func try_fire_mg() -> Dictionary:
 	var mpos: Vector3 = muzzle.global_position + muzzle.global_transform.basis * Vector3(0.28, -0.08, 0.0)
 	var basis := muzzle.global_transform.basis
 	var dir := (basis * Vector3(0, 0, 1)).normalized()
-	var spread_deg := 0.55 + dispersion * 0.4 + movement_dispersion() * 0.3
+	var spread_deg := 0.3 + dispersion * 0.3 + movement_dispersion() * 0.2
 	var yaw_off := deg_to_rad(rng.randf_range(-spread_deg, spread_deg))
 	var pitch_off := deg_to_rad(rng.randf_range(-spread_deg, spread_deg))
 	var right := (basis * Vector3(1, 0, 0)).normalized()
@@ -973,7 +973,7 @@ func _update_damage(dt: float) -> void:
 		reload_left = maxf(0.0, reload_left - dt)
 	if _mg_cd > 0.0:
 		_mg_cd = maxf(0.0, _mg_cd - dt)
-	dispersion = maxf(base_dispersion(), dispersion - dt * 1.4)
+	dispersion = maxf(base_dispersion(), dispersion - dt * 2.4)
 	if not alive:
 		return
 	var repair_speed := 0.5 + 0.5 * (float(crew_alive_count()) / maxf(1.0, crew.size()))

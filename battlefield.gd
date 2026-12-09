@@ -858,7 +858,7 @@ func nearest_cover(pos: Vector3, threat: Vector3) -> Vector3:
 
 ## Team spawn strips on opposite map edges, offset to avoid overlap.
 func spawn_point(team: int, index: int, total: int) -> Vector3:
-	var z_edge := 340.0 if team == 0 else -340.0
+	var z_edge := 360.0 if team == 0 else -360.0
 	var col := index % 8
 	var row := index / 8
 	var x := -600.0 + col * 172.0 + float(row) * 55.0

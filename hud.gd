@@ -26,6 +26,7 @@ var xray_data := {}
 var xray_time := 0.0
 var hit_flash := 0.0
 var fire_held := false
+var mg_held := false
 var fps := 0.0
 var pen_info := {"show": false}
 var pip_box: SubViewportContainer
@@ -57,10 +58,13 @@ func build() -> void:
 	fire_btn = _make_button("FIRE", Vector2(0.82, 0.58), Vector2(0.16, 0.32), 34)
 	fire_btn.button_down.connect(_fire_down)
 	fire_btn.button_up.connect(_fire_up)
+	fire_btn.gui_input.connect(_hold_gui_input)
 	shell_btn = _make_button("AP", Vector2(0.66, 0.82), Vector2(0.13, 0.16), 24)
 	shell_btn.pressed.connect(_shell_pressed)
 	mg_btn = _make_button("MG", Vector2(0.665, 0.63), Vector2(0.115, 0.14), 22)
-	mg_btn.pressed.connect(_mg_pressed)
+	mg_btn.button_down.connect(_mg_down)
+	mg_btn.button_up.connect(_mg_up)
+	mg_btn.gui_input.connect(_hold_gui_input)
 	mg_btn.visible = false
 	reset_btn = _make_button("RESET", Vector2(0.855, 0.03), Vector2(0.135, 0.075), 18)
 	reset_btn.pressed.connect(_reset_pressed)
@@ -196,15 +200,23 @@ func _fire_down() -> void:
 	fire_held = true
 
 func _fire_up() -> void:
+	if fire_held and tank and tank.reload_time() > 0.5:
+		tank.attempt_fire()
 	fire_held = false
+
+func _mg_down() -> void:
+	mg_held = true
+
+func _mg_up() -> void:
+	mg_held = false
+
+func _hold_gui_input(event: InputEvent) -> void:
+	if event is InputEventScreenDrag and (fire_held or mg_held) and tank != null and tank.has_method("apply_aim_drag"):
+		tank.apply_aim_drag((event as InputEventScreenDrag).relative)
 
 func _shell_pressed() -> void:
 	if tank:
 		tank.on_hud_shell()
-
-func _mg_pressed() -> void:
-	if tank:
-		tank.try_fire_mg()
 
 func _scope_pressed() -> void:
 	if tank:
@@ -240,8 +252,10 @@ func _make_button(text: String, anchor: Vector2, size_frac: Vector2, font_size: 
 	return b
 
 func _process(dt: float) -> void:
-	if fire_held and tank and game and game.state == game.STATE_BATTLE and tank.alive:
+	if fire_held and tank and game and game.state == game.STATE_BATTLE and tank.alive and tank.reload_time() <= 0.5:
 		tank.attempt_fire()
+	if mg_held and tank and game and game.state == game.STATE_BATTLE and tank.alive:
+		tank.try_fire_mg()
 	if mg_btn:
 		mg_btn.visible = tank != null and not tank.mg_gun().is_empty() and tank.alive
 	if xray_time > 0.0:

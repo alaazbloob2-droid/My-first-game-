@@ -205,7 +205,7 @@ func _update_aim(dt: float) -> void:
 	error_timer -= dt
 	if error_timer <= 0.0:
 		error_timer = lerpf(1.4, 0.35, skill)
-		var spread := lerpf(2.6, 0.3, skill)
+		var spread := lerpf(0.7, 0.1, skill)
 		if target == null:
 			spread *= 0.4
 		if tank.forward_speed > 4.0:
@@ -222,6 +222,12 @@ func _update_movement(dt: float) -> void:
 		return
 
 	stance = _choose_stance()
+
+	if target != null and is_instance_valid(target) and target.alive \
+			and stance != Stance.RETREAT and stance != Stance.COVER \
+			and world.los_blocked(tank.gun_pivot_global(), target.global_position + Vector3(0, 1.0, 0)):
+		_drive_to(target.global_position, 0.85, dt)
+		return
 
 	match stance:
 		Stance.RETREAT:
@@ -366,6 +372,20 @@ func _drive_to(dest: Vector3, urgency: float, dt: float) -> void:
 		tank.throttle_in *= clampf(dist / 45.0, 0.25, 1.0)
 
 func _weapons(dt: float) -> void:
+	if OS.get_environment("PW_DEBUG") != "":
+		dbg_acc += dt
+		if target == null or not is_instance_valid(target) or not target.alive:
+			dbg_no_target += 1
+		elif tank.reload_left > 0.0 or not tank.can_fire:
+			dbg_not_ready += 1
+		if dbg_acc > 5.0:
+			print("PWDBG: weapons %s nt=%d nr=%d los=%d aim=%d gate=%d fire=%d rl=%.1f" % [tank.display_name.substr(0, 8), dbg_no_target, dbg_not_ready, dbg_los, dbg_not_aimed, dbg_gate, dbg_fired, tank.reload_left])
+			dbg_acc = 0.0
+			dbg_no_target = 0
+			dbg_not_ready = 0
+			dbg_los = 0
+			dbg_not_aimed = 0
+			dbg_gate = 0
 	if target == null or not is_instance_valid(target) or not target.alive:
 		if tank.reload_left <= 0.0 and randf() < 0.01:
 			tank.cycle_shell()
@@ -376,29 +396,19 @@ func _weapons(dt: float) -> void:
 
 	if tank.gun["shells"].size() > 1 and tank.reload_left <= 0.0:
 		var probe: Dictionary = tank.aim_probe(target)
-		if not probe.get("show", false):
-			pass
-		elif probe.get("result", "") == "nonpen":
-			var switched := _switch_shell(d)
-			if not switched and patience > 0.6:
-				return
+		if probe.get("show", false) and probe.get("result", "") == "nonpen":
+			_switch_shell(d)
 		elif mech == "he" and probe.get("result", "") == "pen" and d > 150.0 and randf() < 0.02:
 			pass
 
-	var aimed := absf(wrapf(tank.aim_yaw_target - tank.turret_yaw, -PI, PI)) < deg_to_rad(2.0) \
-		and absf(tank.aim_pitch_target - tank.gun_pitch) < 1.6
-	var los_ok: bool = not world.los_blocked(tank.gun_pivot_global(), target.global_position + Vector3(0, 1.0, 0))
+	var aimed := absf(wrapf(tank.aim_yaw_target - tank.turret_yaw, -PI, PI)) < deg_to_rad(3.0) \
+		and absf(tank.aim_pitch_target - tank.gun_pitch) < deg_to_rad(2.5)
+	var los_ok: bool = d < 250.0 or not world.los_blocked(tank.gun_pivot_global(), target.global_position + Vector3(0, 1.0, 0))
 	var ready := tank.reload_left <= 0.0 and tank.can_fire
 	if OS.get_environment("PW_DEBUG") != "":
-		dbg_acc += dt
-		if target == null: dbg_no_target += 1
-		elif not ready: dbg_not_ready += 1
-		elif not los_ok: dbg_los += 1
+		if not los_ok: dbg_los += 1
 		elif not aimed: dbg_not_aimed += 1
-		else: dbg_gate += 1
-		if dbg_acc > 5.0:
-			print("PWDBG: weapons %s nt=%d nr=%d los=%d aim=%d gate=%d fire=%d rl=%.1f" % [tank.display_name.substr(0, 8), dbg_no_target, dbg_not_ready, dbg_los, dbg_not_aimed, dbg_gate, dbg_fired, tank.reload_left])
-			dbg_acc = 0.0
+		elif ready: dbg_gate += 1
 	if ready and aimed and los_ok:
 		if probe_gate(d):
 			var shot: Dictionary = tank.try_fire()
@@ -420,7 +430,7 @@ func probe_gate(d: float) -> bool:
 	if res == "pen":
 		return true
 	if res == "nonpen" and patience > 0.75:
-		return randf() < 0.1
+		return randf() < 0.25
 	return randf() < 0.65
 
 func _switch_shell(d: float) -> bool:

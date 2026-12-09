@@ -453,6 +453,16 @@ func _movetest() -> void:
 		if hud.kill_feed.size() > 0 or tickets_left < 80:
 			combat = true
 			break
+	var best_pair := 1e9
+	for b in match_dir.tanks:
+		if not is_instance_valid(b) or not b.alive or b.team != 0:
+			continue
+		for r in match_dir.tanks:
+			if not is_instance_valid(r) or not r.alive or r.team != 1:
+				continue
+			best_pair = minf(best_pair, b.global_position.distance_to(r.global_position))
+	var spotted_blue: int = match_dir.spotted_enemies_of(match_dir.tanks[0]).size()
+	print("MOVETEST: closest_enemy_pair=%.0f spotted_first_tank=%d" % [best_pair, spotted_blue])
 	print("MOVETEST: combat=", combat, " feed=", hud.kill_feed.size())
 	if not combat:
 		print("MOVETEST: FAIL no contact after 90s")
@@ -727,7 +737,13 @@ func _update_shells(dt: float) -> void:
 			if ground_hit:
 				var gp := Vector3(point.x, g_h, point.z)
 				if dbg:
-					print("PWDBG: ground hit at ", gp, " shooter=", s.shooter.name)
+					var near_e := -1.0
+					if s.shooter != null and is_instance_valid(s.shooter):
+						for tt in match_dir.tanks:
+							if is_instance_valid(tt) and tt.alive and tt.team != s.shooter.team:
+								var dd: float = gp.distance_to(tt.global_position)
+								near_e = dd if near_e < 0.0 else minf(near_e, dd)
+					print("PWDBG: ground hit at ", gp, " shooter=", s.shooter.name, " near_enemy=", snappedf(near_e, 0.1))
 				Effects.dirt_puff(self, gp)
 				audio.play("dirt", gp, -6.0, randf_range(0.9, 1.1))
 				if String(s.shell_def["type"]) == "he":

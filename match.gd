@@ -37,6 +37,7 @@ var match_active := false
 var started_at := 0
 
 var spotted := {"blue": {}, "red": {}}
+var _last_seen := {}
 var _spot_timer := 0.0
 var _respawn_queue: Array = []
 var _shot_log: Array = []
@@ -61,7 +62,7 @@ func view_range() -> float:
 		"overcast":
 			return 480.0
 		_:
-			return 620.0
+			return 760.0
 
 func begin(player_tank_id: String, p_team_size := 16) -> void:
 	clear_all()
@@ -284,9 +285,15 @@ func _update_spotting() -> void:
 			var to: Vector3 = e.global_position + Vector3(0, 1.4, 0)
 			if best_d < 130.0 or not world.los_blocked(from, to):
 				new_set[e.get_instance_id()] = e
+				_last_seen[e.get_instance_id()] = Time.get_ticks_msec()
 				if e.player_controlled == false and team_key == "blue" and not _player_spotted_ids.has(e.get_instance_id()):
 					_player_spotted_ids[e.get_instance_id()] = true
 					_player_perf["spots"] += 1
+		for id in spotted[team_key]:
+			if not new_set.has(id) and is_instance_valid(spotted[team_key][id]) and spotted[team_key][id].alive:
+				var seen_ms := int(_last_seen.get(id, 0))
+				if seen_ms > 0 and Time.get_ticks_msec() - seen_ms < 20000:
+					new_set[id] = spotted[team_key][id]
 		spotted[team_key] = new_set
 
 func _update_player_focus() -> void:

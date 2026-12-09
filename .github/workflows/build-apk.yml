@@ -1,0 +1,76 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: ["main", "vibe/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17 (keystore signing)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Godot 4.4.1 + export templates
+        run: |
+          curl -L --retry 3 -o godot.zip https://github.com/godotengine/godot/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip
+          unzip -o godot.zip
+          chmod +x Godot_v4.4.1-stable_linux.x86_64
+          curl -L --retry 3 -o templates.tpz https://github.com/godotengine/godot/releases/download/4.4.1-stable/Godot_v4.4.1-stable_export_templates.tpz
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.4.1.stable"
+          unzip -j -o templates.tpz "templates/*" -d "$HOME/.local/share/godot/export_templates/4.4.1.stable"
+
+      - name: Generate debug keystore and point preset at it
+        run: |
+          keytool -genkeypair -v \
+            -keystore "$GITHUB_WORKSPACE/debug.keystore" \
+            -storepass android -keypass android \
+            -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+          python3 - <<'EOF'
+          import os
+          p = "export_presets.cfg"
+          s = open(p).read()
+          ks = os.environ["GITHUB_WORKSPACE"] + "/debug.keystore"
+          s = s.replace(
+              "package/signed=true",
+              'keystore/debug="%s"\nkeystore/debug_user="androiddebugkey"\nkeystore/debug_password="android"\npackage/signed=true' % ks,
+          )
+          open(p, "w").write(s)
+          EOF
+
+      - name: Import project resources
+        run: ./Godot_v4.4.1-stable_linux.x86_64 --headless --path . --import
+
+      - name: Export debug APK
+        run: |
+          mkdir -p build
+          ./Godot_v4.4.1-stable_linux.x86_64 --headless --path . --export-debug "Android" build/Panzerwagen-v0.1.apk
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Panzerwagen-v0.1-apk
+          path: build/Panzerwagen-v0.1.apk
+
+      - name: Publish to GitHub Release (v0.1)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1
+          name: Panzerwagen v0.1
+          body: |
+            Direct install: download the APK below, open it on your Android phone,
+            allow "install from unknown sources" when prompted.
+          files: build/Panzerwagen-v0.1.apk
+          overwrite_files: true
+          make_latest: true

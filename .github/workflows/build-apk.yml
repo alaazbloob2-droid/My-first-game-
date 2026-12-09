@@ -1,0 +1,49 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["vibe/frontlines-a6d097"]
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Android build tools
+        run: sdkmanager --install "build-tools;34.0.0" "platforms;android-34" > /dev/null
+
+      - name: Download Godot 4.7.2 and export templates
+        run: |
+          wget -q https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip -O godot.zip
+          wget -q https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_export_templates.tpz -O templates.tpz
+          unzip -o godot.zip
+          chmod +x Godot_v4.7.2-stable_linux.x86_64
+          mkdir -p ~/.local/share/godot/export_templates/4.7.2.stable
+          unzip -o templates.tpz
+          mv templates/* ~/.local/share/godot/export_templates/4.7.2.stable/
+
+      - name: Configure debug keystore
+        run: |
+          keytool -genkeypair -v -keystore frontlines.keystore -storepass frontlines123 -alias frontlines -keypass frontlines123 -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=FRONTLINES, O=OutpostHill, C=US"
+          printf '\nkeystore/debug="%s/frontlines.keystore"\nkeystore/debug_user="frontlines"\nkeystore/debug_password="frontlines123"\n' "$GITHUB_WORKSPACE" >> export_presets.cfg
+
+      - name: Import project
+        run: ./Godot_v4.7.2-stable_linux.x86_64 --headless --path . --import
+
+      - name: Export debug APK
+        run: ./Godot_v4.7.2-stable_linux.x86_64 --headless --path . --export-debug "Android" builds/FRONTLINES.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FRONTLINES-APK
+          path: builds/FRONTLINES.apk
+          retention-days: 90

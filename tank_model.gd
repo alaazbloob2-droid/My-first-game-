@@ -19,6 +19,12 @@ static var _gloss_cache: Dictionary = {}
 ## Merged LOD proxy meshes shared per model: identical geometry for every
 ## instance of the same tank, so only the first build pays SurfaceTool cost.
 static var _proxy_cache: Dictionary = {}
+## Procedural camo textures per palette key: two- and three-tone blotch
+## patterns painted onto the model's own UVs, replacing the texture data
+## that was stripped from the shipped GLB files.
+static var _camo_cache: Dictionary = {}
+var _mat_avg := Color(0.26, 0.28, 0.21)
+var _mat_avg_n := 0
 
 var hull_mat: StandardMaterial3D
 var hull_dark_mat: StandardMaterial3D
@@ -257,6 +263,8 @@ func _build_proxy_meshes(t_meshes: Array, g_meshes: Array) -> Dictionary:
 	var tint_acc := Color(0, 0, 0)
 	var tint_n := 0
 	var gmap: Dictionary = _gloss_map(_model_path())
+	var inst_avg := _mat_avg
+	var inst_n := _mat_avg_n
 	for mi in _all_meshes(_glb_root):
 		if mi.mesh == null:
 			continue
@@ -276,7 +284,9 @@ func _build_proxy_meshes(t_meshes: Array, g_meshes: Array) -> Dictionary:
 			_append_lod_mesh(turret_st, mi, _turret_node)
 		else:
 			_append_lod_mesh(hull_st, mi, _glb_root)
-	if tint_n > 0:
+	if inst_n > 0:
+		tint = (inst_avg / float(inst_n)).darkened(0.18)
+	elif tint_n > 0:
 		tint = (tint_acc / float(tint_n)).darkened(0.18)
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = tint
@@ -462,22 +472,86 @@ func _setup_glb_materials() -> void:
 					dup.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 					dup.cull_mode = BaseMaterial3D.CULL_DISABLED
 				elif c.r > 0.85 and c.g > 0.85 and c.b > 0.85:
+					var role := "hull"
 					var role_c := hull_c
 					if low.contains("track") or low.contains("pedrail") or low.contains("caterpillar") or low.contains("chain"):
+						role = "track"
 						role_c = track_c
 					elif low.contains("wheel") or low.contains("roller"):
+						role = "wheel"
 						role_c = wheel_c
 					elif low.contains("gun") or low.contains("barrel") or low.contains("mg_") or low.contains("machine"):
+						role = "gun"
 						role_c = dark_c
 					elif low.contains("turret"):
+						role = "turret"
 						role_c = turret_c
+					var palette_key: String = String(data.get("name", style))
+					var mult := Color.WHITE
+					if role == "hull" or role == "turret":
+						var camo_key := "%s_%s" % [palette_key, role]
+						var camo := _camo_tex(camo_key, role_c)
+						if camo != null:
+							dup.albedo_texture = camo
+							mult = Color.WHITE
+					elif role == "track" or role == "wheel":
+						var wear_key := "_wear_%s" % role
+						var wear := _camo_tex(wear_key, role_c)
+						if wear != null:
+							dup.albedo_texture = wear
+							mult = Color.WHITE
 					var jitter := 0.94 + 0.12 * float(absi(hash(String(std.resource_name))) % 100) / 99.0
-					dup.albedo_color = Color(minf(1.0, role_c.r * jitter), minf(1.0, role_c.g * jitter), minf(1.0, role_c.b * jitter))
+					dup.albedo_color = Color(mult.r * jitter, mult.g * jitter, mult.b * jitter)
+					_mat_avg += role_c
+					_mat_avg_n += 1
 			mi.set_surface_override_material(i, dup)
 			dups.append(dup)
 			cols.append(dup.albedo_color)
 		_mesh_mats.append([mi, dups])
 		_mat_colors.append(cols)
+
+# ------------------------------------------------------- procedural camo ----
+
+## Paints a small seamless blotch-camo texture seeded per palette key so
+## every hull reads as painted steel with two-tone camouflage instead of a
+## flat single color. Deterministic: same key -> same pattern.
+static func _camo_tex(key: String, base: Color) -> Texture2D:
+	if _camo_cache.has(key):
+		return _camo_cache[key]
+	var size := 128
+	var im := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	im.fill(base)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(key) & 0x7FFFFFFF
+	var worn := key.begins_with("_wear")
+	var tones: Array[Color] = []
+	if worn:
+		tones = [base.darkened(0.25), base.darkened(0.45), base.lightened(0.18)]
+	else:
+		tones = [base.darkened(0.30), base.darkened(0.14), base.lightened(0.12)]
+	var blobs := 10 if worn else 16
+	for i in blobs:
+		var col: Color = tones[i % tones.size()]
+		var cx := rng.randf_range(0.0, float(size))
+		var cy := rng.randf_range(0.0, float(size))
+		var rx := rng.randf_range(9.0, 30.0) if not worn else rng.randf_range(6.0, 18.0)
+		var ry := rx * rng.randf_range(0.55, 0.95)
+		var rot := rng.randf_range(0.0, PI)
+		var cosr := cos(rot)
+		var sinr := sin(rot)
+		var reach := int(ceil(maxf(rx, ry))) + 1
+		for py in range(maxi(0, int(cy) - reach), mini(size, int(cy) + reach + 1)):
+			for px in range(maxi(0, int(cx) - reach), mini(size, int(cx) + reach + 1)):
+				var dx := float(px) - cx
+				var dy := float(py) - cy
+				var ux := (dx * cosr + dy * sinr) / rx
+				var uy := (-dx * sinr + dy * cosr) / ry
+				if ux * ux + uy * uy <= 1.0:
+					im.set_pixel(px, py, col)
+	im.generate_mipmaps()
+	var tex := ImageTexture.create_from_image(im)
+	_camo_cache[key] = tex
+	return tex
 
 # -------------------------------------------------- legacy glTF material fix --
 

@@ -26,7 +26,7 @@ var tanks: Array = []
 var ai_tanks: Array = []
 var player: Tank = null
 
-var team_size := 32
+var team_size := 16
 var player_lives := 6
 var tickets := {"blue": AI_BASE_TICKETS, "red": AI_BASE_TICKETS}
 var scores := {"blue": 0, "red": 0}
@@ -61,7 +61,7 @@ func view_range() -> float:
 		_:
 			return 620.0
 
-func begin(player_tank_id: String, p_team_size := 32) -> void:
+func begin(player_tank_id: String, p_team_size := 16) -> void:
 	clear_all()
 	team_size = p_team_size
 	player_lives = 6

@@ -358,10 +358,10 @@ func _ground_color(x: float, z: float, h: float, slope_x: float, slope_z: float,
 	var grass := Color(0.30, 0.42, 0.19).lerp(Color(0.38, 0.48, 0.22), n)
 	grass = grass.lerp(Color(0.44, 0.47, 0.25), n2 * 0.25)
 	var dry := Color(0.52, 0.5, 0.3)
-	grass = grass.lerp(dry, clampf((h - 18.0) / 30.0, 0.0, 0.65))
+	grass = grass.lerp(dry, clampf((h - 24.0) / 30.0, 0.0, 0.5))
 	var slope := Vector2(slope_x, slope_z).length()
 	var rock := Color(0.42, 0.4, 0.37)
-	grass = grass.lerp(rock, clampf((slope - 0.45) * 2.2, 0.0, 1.0))
+	grass = grass.lerp(rock, clampf((slope - 0.65) * 2.0, 0.0, 0.7))
 	if rd < 0.0:
 		rd = _road_dist(x, z)
 	if rd < 9.0:
@@ -369,7 +369,7 @@ func _ground_color(x: float, z: float, h: float, slope_x: float, slope_z: float,
 	if sm < 0.0:
 		sm = _settle_flatten(x, z)
 	if sm > 0.35:
-		grass = grass.lerp(Color(0.45, 0.41, 0.33), clampf((sm - 0.35) / 0.65, 0.0, 0.8))
+		grass = grass.lerp(Color(0.47, 0.42, 0.32), clampf((sm - 0.35) / 0.65, 0.0, 0.55))
 	return grass
 
 # ------------------------------------------------------------- settlements ---

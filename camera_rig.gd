@@ -24,6 +24,10 @@ const POS_FLOOR := 1.8
 
 var scoped := false
 var _fov_cur := FOV_NORMAL
+## msec timestamp of the last manual aim drag: while the player is actively
+## dragging or has just released, the camera keeps their aim direction;
+## when driving hands-free it drifts back behind the hull like a chase cam.
+var _last_drag_ms := -1000000
 
 func _ready() -> void:
 	cam = Camera3D.new()
@@ -39,6 +43,7 @@ func aim_dir() -> Vector3:
 	return Vector3(sin(cam_yaw) * cos(p), sin(p), cos(cam_yaw) * cos(p))
 
 func add_aim(dx: float, dy: float, invert_y: bool) -> void:
+	_last_drag_ms = Time.get_ticks_msec()
 	cam_yaw = wrapf(cam_yaw - dx, -PI, PI)
 	var dyv := -dy if not invert_y else dy
 	cam_pitch = clampf(cam_pitch + dyv, PITCH_MIN, PITCH_MAX)
@@ -63,9 +68,14 @@ func snap_behind(t: Tank) -> void:
 	cam_pitch = 3.0
 
 func sight_pos() -> Vector3:
-	var td: Dictionary = target.data["turret"]
-	var tur := target.model.turret()
-	return tur.global_transform * Vector3(0.0, td["height"] + 0.32, 0.55)
+	if target == null or target.model == null or not is_instance_valid(target.model):
+		return global_position + Vector3(0, 2.6, 0)
+	var gun := target.model.gun_pivot()
+	if gun != null and is_instance_valid(gun):
+		var p := gun.global_position + Vector3(0, 0.42, 0)
+		return Vector3(p.x, maxf(p.y, POS_FLOOR), p.z)
+	var pivot: Vector3 = target.data["turret"]["pivot"]
+	return target.global_position + Vector3(0, pivot.y + 0.62, 0)
 
 func update_camera(dt: float) -> void:
 	if target == null:
@@ -82,6 +92,8 @@ func update_camera(dt: float) -> void:
 		cam.look_at_from_position(_cur_pos, _cur_pos + dir, Vector3.UP)
 		return
 	dist = lerpf(dist, target_dist, 1.0 - exp(-10.0 * dt))
+	if absf(target.forward_speed) > 0.8 and Time.get_ticks_msec() - _last_drag_ms > 1500:
+		cam_yaw = lerp_angle(cam_yaw, target.rotation.y, 1.0 - exp(-2.4 * dt))
 	var t_pos := target.global_position
 	var pivot := t_pos + Vector3(0, PIVOT_Y, 0)
 	var pos := pivot - dir * dist

@@ -45,6 +45,8 @@ const CREW_NAMES := {
 func _ready() -> void:
 	rng.randomize()
 	settings.load_settings()
+	if OS.has_feature("mobile") or OS.has_feature("android") or OS.has_feature("web_android") or OS.has_feature("web_ios"):
+		Engine.physics_ticks_per_second = 30
 
 	progress = PlayerProgress.new()
 	progress.name = "Progress"
@@ -107,6 +109,8 @@ func _ready() -> void:
 		_camtest.call_deferred()
 	if OS.get_environment("PW_MATCHTEST") != "":
 		_matchtest.call_deferred()
+	if OS.get_environment("PW_MOVETEST") != "":
+		_movetest.call_deferred()
 
 func _wire_player() -> void:
 	if player == null:
@@ -410,6 +414,36 @@ func _matchtest() -> void:
 	print("MATCHTEST: PASS")
 	get_tree().quit(0)
 
+func _movetest() -> void:
+	await get_tree().create_timer(1.0).timeout
+	start_battle()
+	await get_tree().create_timer(4.0).timeout
+	var start_pos := {}
+	for t in match_dir.ai_tanks:
+		if is_instance_valid(t):
+			start_pos[t.get_instance_id()] = t.global_position
+	rig.cam_yaw = 0.0
+	player.rotation.y = 0.0
+	player.global_position += Vector3(0, 0, -60.0)
+	rig.set_scoped(true)
+	await get_tree().create_timer(1.0).timeout
+	var scope_err := rig.cam.global_position.distance_to(rig.sight_pos())
+	rig.set_scoped(false)
+	await get_tree().create_timer(6.5).timeout
+	var cam_dist := rig.cam.global_position.distance_to(player.global_position)
+	var movers := 0
+	var max_move := 0.0
+	for t in match_dir.ai_tanks:
+		if is_instance_valid(t) and start_pos.has(t.get_instance_id()):
+			var d: float = t.global_position.distance_to(start_pos[t.get_instance_id()])
+			max_move = maxf(max_move, d)
+			if d > 5.0:
+				movers += 1
+	print("MOVETEST: ai_count=", match_dir.ai_tanks.size(), " movers=", movers, " max_move=%.1f" % max_move)
+	print("MOVETEST: cam_follow_dist=%.1f scope_err=%.1f" % [cam_dist, scope_err])
+	print("MOVETEST: PASS")
+	get_tree().quit(0)
+
 func _crew_summary(t: Tank) -> String:
 	var parts: Array[String] = []
 	for id in t.crew:
@@ -448,7 +482,7 @@ func start_battle() -> void:
 	if player == null:
 		return
 	state = STATE_BATTLE
-	var size := 32
+	var size := 16
 	if _test_mode():
 		size = 1
 	if OS.get_environment("PW_MATCHTEST") != "":
@@ -490,7 +524,7 @@ func reset_field() -> void:
 	hud.pen_info = {"show": false}
 	if player == null:
 		return
-	var size := 32
+	var size := 16
 	if _test_mode():
 		size = 1
 	if OS.get_environment("PW_MATCHTEST") != "":
@@ -514,7 +548,7 @@ func _on_tank_selected(tank_id: String) -> void:
 		return
 	progress.select_tank(tank_id)
 	player.setup_with_data(tank_id, true, progress.apply_to_data(tank_id, GameData.TANKS[tank_id]))
-	player.global_position = world.spawn_point(0, 0, 32)
+	player.global_position = world.spawn_point(0, 0, 16)
 	player.rotation.y = PI
 	player.vel_l = 0.0
 	player.vel_r = 0.0

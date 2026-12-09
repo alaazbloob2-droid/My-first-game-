@@ -40,6 +40,7 @@ var env: WorldEnvironment
 var vehicles: Array = []
 var build_idx := 0
 var build_rot := 0
+var ghost_type := ""
 var ghost: Node3D = null
 var ghost_cell := Vector2i(9999, 9999)
 var ghost_ok := false
@@ -427,7 +428,7 @@ func tick_vehicles(delta: float) -> void:
 		if spec.has("dmg"):
 			units.damage_enemy(tgt, float(spec["dmg"]), "us")
 			audio.sfx_3d("tank_cannon", from, 260.0, -2.0, randf_range(0.9, 1.1))
-			add_shake(0.06)
+			player.add_shake(0.06)
 		else:
 			units.damage_enemy(tgt, float(spec["dps"]) * 0.5, "us")
 			audio.sfx_3d("shot-2", from, 160.0, -6.0)
@@ -476,13 +477,13 @@ func update_build_ghost(rebuild: bool) -> void:
 	var t := build_type()
 	var d: Dictionary = D.STRUCTURES[t]
 	var hit := _ray_hit()
-	var cell := structures.cell_of(hit)
+	var cell: Vector2i = structures.cell_of(hit)
 	ghost_ok = _structure_allowed(t) and structures.can_place(t, cell, build_rot)
-	if ghost == null or rebuild or ghost.get("btype", "") != t:
+	if ghost == null or rebuild or ghost_type != t:
 		if ghost != null:
 			ghost.queue_free()
 		ghost = Node3D.new()
-		ghost.set("btype", t)
+		ghost_type = t
 		add_child(ghost)
 		var g: Vector2i = d["grid"]
 		var m := MeshInstance3D.new()
@@ -509,7 +510,7 @@ func try_place_build() -> void:
 		hud.toast("NEEDS RESEARCH (OFFICE) OR STORY UNLOCK", Color(1, 0.6, 0.4))
 		audio.sfx("deny", -8.0)
 		return
-	var cell := structures.cell_of(_ray_hit())
+	var cell: Vector2i = structures.cell_of(_ray_hit())
 	if structures.try_place(t, cell, build_rot):
 		hud.toast("BUILT " + String(D.STRUCTURES[t]["name"]).to_upper(), Color(0.7, 1, 0.7))
 		update_build_ghost(true)

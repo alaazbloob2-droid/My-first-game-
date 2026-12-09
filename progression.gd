@@ -13,14 +13,23 @@ const SAVE_PATH := "user://panzerwagen_save.json"
 
 const SLOT_BASE_COST := 20000
 const SLOT_STEP_COST := 9000
-const START_SLOTS := 3
+const START_SLOTS := 5
 const START_SILVER := 2500
+const START_EAGLES := 60
+const BOOSTER_COST := 25
+const FREE_RP_SHARE := 0.2
 
 signal changed
 
 var save_dirty := false
 
 var silver: int = START_SILVER
+var eagles: int = START_EAGLES
+var free_rp := 0.0
+var account_xp := 0.0
+var boosters := {"silver": 0, "rp": 0}
+var booster_arm := {"silver": false, "rp": false}
+var daily := {}
 var rp: Dictionary = {}
 var researched: Array = []
 var owned: Array = []
@@ -58,6 +67,12 @@ func load_save() -> void:
 		return
 	var d: Dictionary = parsed
 	silver = int(d.get("silver", START_SILVER))
+	eagles = int(d.get("eagles", START_EAGLES))
+	free_rp = float(d.get("free_rp", 0.0))
+	account_xp = float(d.get("account_xp", 0.0))
+	boosters = d.get("boosters", {"silver": 0, "rp": 0})
+	booster_arm = d.get("booster_arm", {"silver": false, "rp": false})
+	daily = d.get("daily", {})
 	slots = int(d.get("slots", START_SLOTS))
 	selected = str(d.get("selected", ""))
 	rp = d.get("rp", {})
@@ -77,7 +92,9 @@ func save() -> void:
 	if f == null:
 		return
 	f.store_string(JSON.stringify({
-		"version": 2, "silver": silver, "slots": slots, "selected": selected,
+		"version": 3, "silver": silver, "eagles": eagles, "free_rp": free_rp,
+		"account_xp": account_xp, "boosters": boosters, "booster_arm": booster_arm,
+		"daily": daily, "slots": slots, "selected": selected,
 		"rp": rp, "researched": researched, "owned": owned, "rp_focus": rp_focus,
 		"crew_xp": crew_xp, "crew_ranks": crew_ranks, "upgrades": upgrades,
 		"career": career,
@@ -295,6 +312,98 @@ func apply_to_data(tank_id: String, base: Dictionary) -> Dictionary:
 	d["upgrades"] = u
 	return d
 
+# -------------------------------------------------------------- daily / econ --
+
+const DAILY_POOL := [
+	{"id": "kills", "text": "Destroy 3 enemy tanks", "goal": 3, "silver": 6000, "eagles": 10},
+	{"id": "damage", "text": "Deal 2500 damage", "goal": 2500, "silver": 5000, "eagles": 8},
+	{"id": "battles", "text": "Play 3 battles", "goal": 3, "silver": 4000, "eagles": 8},
+	{"id": "wins", "text": "Win 2 battles", "goal": 2, "silver": 7000, "eagles": 12},
+	{"id": "spots", "text": "Spot 4 enemies", "goal": 4, "silver": 4500, "eagles": 8},
+]
+
+static func _today_key() -> String:
+	var t := Time.get_datetime_dict_from_system()
+	return "%04d-%02d-%02d" % [t["year"], t["month"], t["day"]]
+
+func _ensure_daily() -> void:
+	var key := _today_key()
+	if daily.get("date", "") == key and daily.has("defs"):
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = key.hash()
+	var picks := []
+	var used := {}
+	while picks.size() < 3:
+		var i := rng.randi_range(0, DAILY_POOL.size() - 1)
+		if used.has(i):
+			continue
+		used[i] = true
+		picks.append(DAILY_POOL[i]["id"])
+	daily = {"date": key, "defs": picks, "progress": {}, "claimed": []}
+	save_dirty = true
+
+func daily_list() -> Array:
+	_ensure_daily()
+	var out: Array = []
+	for id in daily["defs"]:
+		for def in DAILY_POOL:
+			if def["id"] == id:
+				out.append(def)
+	return out
+
+func daily_progress(id: String) -> float:
+	_ensure_daily()
+	return float(daily.get("progress", {}).get(id, 0.0))
+
+func daily_claimed(id: String) -> bool:
+	_ensure_daily()
+	return daily["claimed"].has(id)
+
+func _daily_bump(id: String, amount: float) -> void:
+	_ensure_daily()
+	daily["progress"][id] = daily_progress(id) + amount
+
+func claim_daily(id: String) -> bool:
+	_ensure_daily()
+	if daily_claimed(id):
+		return false
+	for def in DAILY_POOL:
+		if def["id"] == id and daily_progress(id) >= float(def["goal"]):
+			daily["claimed"].append(id)
+			silver += int(def["silver"])
+			eagles += int(def["eagles"])
+			mark_changed()
+			return true
+	return false
+
+func account_level() -> int:
+	return 1 + int(sqrt(account_xp / 120.0))
+
+func buy_booster(kind: String) -> bool:
+	if not boosters.has(kind) or eagles < BOOSTER_COST:
+		return false
+	eagles -= BOOSTER_COST
+	boosters[kind] = int(boosters[kind]) + 1
+	mark_changed()
+	return true
+
+func arm_booster(kind: String, on: bool) -> void:
+	if boosters.has(kind) and int(boosters[kind]) > 0:
+		booster_arm[kind] = on
+		mark_changed()
+
+func convert_free_rp(tank_id: String, amount: float) -> bool:
+	if not GameData.TANKS.has(tank_id) or is_researched(tank_id):
+		return false
+	var room := float(rp_needed(tank_id)) - rp_progress(tank_id)
+	var use := minf(minf(amount, free_rp), room)
+	if use <= 0.0:
+		return false
+	free_rp -= use
+	add_rp(tank_id, use)
+	return true
+
 # ------------------------------------------------------------- match rewards --
 
 ## perf: {tank_id, win, kills, assists, damage, spots, repair_bill, crew_alive}
@@ -311,6 +420,22 @@ func apply_match_rewards(perf: Dictionary) -> Dictionary:
 	if win:
 		silver_earned = int(silver_earned * 1.5) + 400
 		rp_earned = int(rp_earned * 1.4) + 120
+	if bool(booster_arm.get("silver", false)) and int(boosters.get("silver", 0)) > 0:
+		boosters["silver"] = int(boosters["silver"]) - 1
+		booster_arm["silver"] = false
+		silver_earned = int(silver_earned * 1.5)
+	if bool(booster_arm.get("rp", false)) and int(boosters.get("rp", 0)) > 0:
+		boosters["rp"] = int(boosters["rp"]) - 1
+		booster_arm["rp"] = false
+		rp_earned = int(rp_earned * 1.5)
+	eagles += 2 if win else 1
+	account_xp += float(kills * 60 + damage * 0.12 + (150 if win else 60))
+	_daily_bump("battles", 1.0)
+	_daily_bump("kills", float(kills))
+	_daily_bump("damage", damage)
+	_daily_bump("spots", float(spots))
+	if win:
+		_daily_bump("wins", 1.0)
 	var net := maxi(0, silver_earned - bill)
 
 	var tank_id: String = perf.get("tank_id", selected)
@@ -331,11 +456,13 @@ func apply_match_rewards(perf: Dictionary) -> Dictionary:
 		rp_target = rp_focus if rp_focus != "" and not is_researched(rp_focus) \
 			else next_research_candidate()
 	add_rp(rp_target, rp_earned)
+	free_rp += float(rp_earned) * FREE_RP_SHARE
 	add_crew_xp(tank_id, xp)
 	mark_changed()
 	return {
 		"silver_gross": silver_earned, "repair_bill": bill, "silver_net": net,
 		"rp": rp_earned, "rp_target": rp_target, "crew_xp": int(xp),
+		"free_rp": int(float(rp_earned) * FREE_RP_SHARE), "eagles": 2 if win else 1,
 	}
 
 ## Where unassigned RP goes: first locked tank on the selected tank's line,

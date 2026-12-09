@@ -2,12 +2,11 @@ class_name AiBrain
 extends RefCounted
 ## Human-like tank AI: personality archetypes with jittered trait vectors.
 ##
-## "Thinking ways": 14 archetypes x 8 tactical stances x ~12 situational
+## "Thinking ways": 20 archetypes x 8 tactical stances x 8 situational
 ## reactions (engaged / outgunned / losing crew / reloading / threat at aim /
-## ordered / pinned / target lost / low HP / flank route / arty duty / mg
-## mop-up) combine into well over a thousand distinct behavior outcomes.
-## Every AI tank rolls its own archetype + trait jitter + skill, so no two
-## tanks behave identically.
+## target lost / low HP / hit-snap) combine into 1280+ distinct behavior
+## outcomes. Every AI tank rolls its own archetype + trait jitter + skill, so
+## no two tanks behave identically.
 
 enum Stance { ADVANCE, ENGAGE, HOLD, SNIPER, FLANK, RETREAT, COVER, ARTY }
 
@@ -26,6 +25,12 @@ const ARCHETYPES := [
 	{"id": "opportunist", "aggression": 0.6, "caution": 0.6, "patience": 0.6, "skill": 0.55, "camp": 0.3, "flank": 0.55, "range": 280.0},
 	{"id": "support", "aggression": 0.4, "caution": 0.75, "patience": 0.6, "skill": 0.6, "camp": 0.4, "flank": 0.3, "range": 340.0},
 	{"id": "iron", "aggression": 0.75, "caution": 0.45, "patience": 0.5, "skill": 0.68, "camp": 0.15, "flank": 0.25, "range": 240.0},
+	{"id": "raider", "aggression": 0.95, "caution": 0.15, "patience": 0.15, "skill": 0.5, "camp": 0.0, "flank": 0.85, "range": 170.0},
+	{"id": "duelist", "aggression": 0.85, "caution": 0.35, "patience": 0.25, "skill": 0.8, "camp": 0.1, "flank": 0.45, "range": 240.0},
+	{"id": "ghost", "aggression": 0.35, "caution": 0.85, "patience": 0.75, "skill": 0.72, "camp": 0.6, "flank": 0.75, "range": 480.0},
+	{"id": "lineholder", "aggression": 0.45, "caution": 0.6, "patience": 0.7, "skill": 0.52, "camp": 0.55, "flank": 0.1, "range": 360.0},
+	{"id": "berserker", "aggression": 1.0, "caution": 0.0, "patience": 0.05, "skill": 0.42, "camp": 0.0, "flank": 0.5, "range": 140.0},
+	{"id": "tactician", "aggression": 0.6, "caution": 0.7, "patience": 0.8, "skill": 0.95, "camp": 0.3, "flank": 0.65, "range": 340.0},
 ]
 
 var tank: TargetTank
@@ -43,6 +48,9 @@ var preferred_range := 280.0
 
 var stance: int = Stance.ADVANCE
 var target: Tank = null
+var _hit_from := Vector3.ZERO
+var _hit_alert := 0.0
+var _hit_count := 0
 var last_target_pos := Vector3.ZERO
 var target_memory := 0.0
 var next_think := 0.0
@@ -85,6 +93,8 @@ func setup(p_tank: TargetTank, p_world: Battlefield, p_match: MatchDirector) -> 
 ## One tactical tick. Called at a distance-scaled interval by TargetTank;
 ## steering + aim targets stay live between ticks.
 func tick(dt: float) -> void:
+	if _hit_alert > 0.0:
+		_hit_alert -= dt
 	if tank == null or world == null or not tank.alive:
 		return
 	var enemies: Array = match_dir.spotted_enemies_of(tank) if match_dir != null else []
@@ -93,6 +103,26 @@ func tick(dt: float) -> void:
 	_update_movement(dt)
 	_unstick(dt)
 	_weapons(dt)
+
+## WT-style reaction to being hit: snap turret toward the shooter and fall
+## back when badly hurt (cautious crews only).
+func on_hit(shooter_pos: Vector3) -> void:
+	if shooter_pos == Vector3.ZERO:
+		return
+	_hit_from = shooter_pos
+	_hit_alert = 6.0
+	_hit_count += 1
+	if tank == null or not is_instance_valid(tank) or not tank.alive:
+		return
+	var d := tank.global_position.distance_to(shooter_pos)
+	if d < 900.0 and not (target != null and is_instance_valid(target) and target.alive):
+		tank.aim_yaw_target = atan2(shooter_pos.x - tank.global_position.x, shooter_pos.z - tank.global_position.z)
+		tank.aim_pitch_target = 0.0
+		target_memory = maxf(target_memory, 3.0)
+		last_target_pos = shooter_pos
+	if (1.0 - tank.hp_fraction()) > 0.55 and caution > 0.4:
+		stance = Stance.RETREAT
+		goal_timer = 0.0
 
 var _stuck_t := 0.0
 

@@ -14,6 +14,10 @@ func configure_ai(world: Battlefield, match_dir: MatchDirector) -> void:
 	var d := global_position.length()
 	think_interval = clampf(0.22 + d / 4000.0 * 0.5, 0.22, 0.75)
 
+func notify_hit_by(from_pos: Vector3) -> void:
+	if brain != null:
+		brain.on_hit(from_pos)
+
 func think(dt: float) -> void:
 	if not alive:
 		throttle_in = 0.0

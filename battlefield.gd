@@ -213,7 +213,31 @@ func _build_environment() -> void:
 	_ground_mat = StandardMaterial3D.new()
 	_ground_mat.vertex_color_use_as_albedo = true
 	_ground_mat.roughness = 0.95
+	_ground_mat.albedo_texture = _ground_detail_tex()
+	_ground_mat.uv1_triplanar = true
+	_ground_mat.uv1_world_triplanar = true
+	_ground_mat.uv1_scale = Vector3(0.14, 0.14, 0.14)
+	_ground_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_apply_atmosphere()
+
+static var _detail_tex: ImageTexture
+
+static func _ground_detail_tex() -> ImageTexture:
+	if _detail_tex != null:
+		return _detail_tex
+	var sz := 64
+	var img := Image.create(sz, sz, false, Image.FORMAT_RGB8)
+	for y in sz:
+		for x in sz:
+			var fx := float(x) / float(sz)
+			var fy := float(y) / float(sz)
+			var a := sin(fx * 31.7 + fy * 17.3) * sin(fy * 23.1 + fx * 12.9)
+			var b := sin(fx * 57.1 - fy * 41.7 + 2.0) * 0.5 + 0.5
+			var v := 0.78 + 0.16 * a + 0.10 * b
+			var g := 1.0 + 0.06 * a
+			img.set_pixel(x, y, Color(clampf(v * 0.96, 0.0, 1.0), clampf(v * g, 0.0, 1.0), clampf(v * 0.9, 0.0, 1.0)))
+	_detail_tex = ImageTexture.create_from_image(img)
+	return _detail_tex
 
 func _apply_atmosphere() -> void:
 	var e := _env.environment

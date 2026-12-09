@@ -6,9 +6,11 @@ extends CanvasLayer
 signal battle_pressed()
 signal exit_to_garage_pressed()
 signal tank_selected(tank_id: String)
+signal mode_changed(mode: String)
 
 var game: Node3D
 var _tank_index := 0
+var _battle_mode := "Domination"
 
 var _card_title: Label
 var _card_sub: Label
@@ -22,7 +24,11 @@ var _nation_btns := {}
 var _stat_bars := {}
 var _battle_btn: Button
 var _econ_silver: Label
+var _econ_eagles: Label
+var _econ_freerp: Label
+var _econ_level: Label
 var _econ_slots: Label
+var _mode_btn: Button
 var _rp_bg: ColorRect
 var _rp_bar: ColorRect
 var _prev_btn: Button
@@ -36,6 +42,8 @@ var garage: Control
 var settings_panel: Control
 var controls_panel: Control
 var pause_panel: Control
+var profile_panel: Control
+var store_panel: Control
 var current_page := ""
 
 const COL_BG := Color(0.07, 0.08, 0.07, 0.86)
@@ -51,6 +59,10 @@ func build() -> void:
 	_build_settings(settings_panel)
 	controls_panel = _full_rect_control()
 	_build_controls(controls_panel)
+	profile_panel = _full_rect_control()
+	_build_profile(profile_panel)
+	store_panel = _full_rect_control()
+	_build_store(store_panel)
 	pause_panel = _full_rect_control()
 	_build_pause(pause_panel)
 	show_page("garage")
@@ -119,7 +131,18 @@ func _build_garage(root: Control) -> void:
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(dim)
 
-	_label(root, "P A N Z E R W A G E N", Vector2(0, 18), 40, Color(0.92, 0.93, 0.88), true)
+	var topbar := _panel(root, Rect2(Vector2(0, 0), Vector2(1400, 56)))
+	topbar.name = "TopBar"
+	topbar.anchor_left = 0.0
+	topbar.anchor_right = 1.0
+	topbar.offset_right = 0.0
+	_label(topbar, "PANZERWAGEN", Vector2(16, 16), 20, Color(0.92, 0.93, 0.88))
+	_econ_level = _label(topbar, "", Vector2(230, 16), 15, COL_GOLD)
+	_econ_silver = _label(topbar, "", Vector2(420, 16), 15, COL_GOLD)
+	_econ_eagles = _label(topbar, "", Vector2(650, 16), 15, Color(0.75, 0.85, 0.95))
+	_econ_freerp = _label(topbar, "", Vector2(880, 16), 15, Color(0.4, 0.75, 0.95))
+	_econ_slots = _label(topbar, "", Vector2(1110, 16), 14, COL_TXT)
+
 	_label(root, "T E C H   T R E E S", Vector2(0, 66), 14, COL_GOLD, true)
 
 	var tx := 24.0
@@ -133,8 +156,7 @@ func _build_garage(root: Control) -> void:
 
 	var econ := _panel(root, Rect2(Vector2(700, 20), Vector2(300, 70)))
 	econ.name = "EconBar"
-	_econ_silver = _label(econ, "", Vector2(16, 8), 16, COL_GOLD)
-	_econ_slots = _label(econ, "", Vector2(16, 34), 13, COL_TXT)
+	econ.visible = false
 	var slot_btn := _button(econ, "BUY SLOT", Vector2(196, 30), Vector2(96, 30), 12, true)
 	slot_btn.pressed.connect(_buy_slot_pressed)
 
@@ -183,7 +205,10 @@ func _build_garage(root: Control) -> void:
 	_action_btn = _button(root, "BATTLE", Vector2(256, 462), Vector2(128, 48), 15, true)
 	_action_btn.pressed.connect(_action_pressed)
 
-	var battle := _button(root, "  B A T T L E  ", Vector2(0, 0), Vector2(320, 74), 30, true)
+	var frp_btn := _button(root, "+100 FREE RP", Vector2(24, 518), Vector2(150, 38), 12)
+	frp_btn.pressed.connect(_convert_free_rp)
+
+	var battle := _button(root, "  T O   B A T T L E  ", Vector2(0, 0), Vector2(320, 74), 30, true)
 	battle.name = "BattleButton"
 	_battle_btn = battle
 	battle.anchor_left = 1.0
@@ -197,15 +222,25 @@ func _build_garage(root: Control) -> void:
 	battle.pressed.connect(_select_current)
 	battle.pressed.connect(func(): battle_pressed.emit())
 
-	var settings_btn := _button(root, "SETTINGS", Vector2(-324, 24), Vector2(150, 44), 15)
-	settings_btn.anchor_left = 1.0
-	settings_btn.anchor_right = 1.0
-	settings_btn.pressed.connect(func(): show_page("settings"))
+	_mode_btn = _button(root, "MODE: DOMINATION", Vector2(0, 0), Vector2(320, 40), 15)
+	_mode_btn.anchor_left = 1.0
+	_mode_btn.anchor_right = 1.0
+	_mode_btn.anchor_top = 1.0
+	_mode_btn.anchor_bottom = 1.0
+	_mode_btn.offset_left = -360.0
+	_mode_btn.offset_top = -152.0
+	_mode_btn.offset_right = -40.0
+	_mode_btn.offset_bottom = -112.0
+	_mode_btn.pressed.connect(_cycle_mode)
 
-	var controls_btn := _button(root, "CONTROLS", Vector2(-324, 78), Vector2(150, 44), 15)
-	controls_btn.anchor_left = 1.0
-	controls_btn.anchor_right = 1.0
-	controls_btn.pressed.connect(func(): show_page("controls"))
+	var strip := ["HANGAR", "RESEARCH", "PROFILE", "STORE", "SETTINGS", "CONTROLS"]
+	var sy2 := 24.0
+	for item in strip:
+		var ib := _button(root, item, Vector2(-190, sy2), Vector2(166, 42), 14)
+		ib.anchor_left = 1.0
+		ib.anchor_right = 1.0
+		ib.pressed.connect(func(): show_page(String(item).to_lower()))
+		sy2 += 52.0
 
 	_tree_panel = _panel(root, Rect2(Vector2(404, 140), Vector2(280, 370)))
 	_tree_panel.name = "TechTree"
@@ -243,6 +278,17 @@ func _action_pressed() -> void:
 func _buy_slot_pressed() -> void:
 	var p: PlayerProgress = game.progress
 	if p.buy_slot():
+		refresh_garage()
+
+func _cycle_mode() -> void:
+	_battle_mode = "TDM" if _battle_mode == "Domination" else "Domination"
+	_mode_btn.text = "MODE: %s  16v16" % _battle_mode.to_upper()
+	mode_changed.emit(_battle_mode)
+
+func _convert_free_rp() -> void:
+	var p: PlayerProgress = game.progress
+	var id := _current_id()
+	if id != "" and p.convert_free_rp(id, 100.0):
 		refresh_garage()
 
 func _current_id() -> String:
@@ -299,8 +345,11 @@ func refresh_garage() -> void:
 	var p: PlayerProgress = game.progress
 	var ids := _tree_ids()
 	_refresh_tabs()
+	_econ_level.text = "LVL %d" % p.account_level()
 	_econ_silver.text = "SILVER  %d" % p.silver
-	_econ_slots.text = "GARAGE %d / %d   CREW XP %d" % [p.owned.size(), p.slots, int(p.crew_xp.get(p.selected, 0.0))]
+	_econ_eagles.text = "EAGLES  %d" % p.eagles
+	_econ_freerp.text = "FREE RP  %d" % int(p.free_rp)
+	_econ_slots.text = "GARAGE %d / %d" % [p.owned.size(), p.slots]
 	if ids.is_empty():
 		_card_tier.text = "GARAGE"
 		_card_title.text = "NO TANKS YET"
@@ -678,12 +727,129 @@ func _build_pause(root: Control) -> void:
 
 func show_page(page: String) -> void:
 	current_page = page
-	garage.visible = page == "garage"
+	garage.visible = page == "garage" or page == "hangar" or page == "research"
 	settings_panel.visible = page == "settings"
 	controls_panel.visible = page == "controls"
 	pause_panel.visible = page == "pause"
-	if page == "garage":
+	profile_panel.visible = page == "profile"
+	store_panel.visible = page == "store"
+	if page == "garage" or page == "hangar" or page == "research":
 		refresh_garage()
+	elif page == "profile":
+		refresh_profile()
+	elif page == "store":
+		refresh_store()
 
 func is_menu_visible() -> bool:
-	return garage.visible or settings_panel.visible or controls_panel.visible or pause_panel.visible
+	return garage.visible or settings_panel.visible or controls_panel.visible \
+		or pause_panel.visible or profile_panel.visible or store_panel.visible
+
+func _build_profile(root: Control) -> void:
+	var bg := ColorRect.new()
+	bg.color = Color(0.05, 0.06, 0.05, 0.96)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.add_child(bg)
+	var panel := _panel(root, Rect2(Vector2(80, 70), Vector2(640, 560)))
+	panel.name = "ProfilePanel"
+	_label(panel, "SERVICE  RECORD", Vector2(20, 14), 22, COL_GOLD)
+	var back := _button(panel, "BACK", Vector2(540, 12), Vector2(84, 36), 14)
+	back.pressed.connect(func(): show_page("garage"))
+	var stats_box := _label(panel, "", Vector2(20, 60), 15, COL_TXT)
+	stats_box.name = "Stats"
+	stats_box.custom_minimum_size = Vector2(600, 190)
+	var daily_title := _label(panel, "DAILY  MISSIONS", Vector2(20, 258), 17, COL_GOLD)
+	daily_title.name = "DailyTitle"
+	var daily_box := _label(panel, "", Vector2(20, 290), 13, COL_TXT)
+	daily_box.name = "DailyBox"
+	daily_box.custom_minimum_size = Vector2(600, 180)
+
+func refresh_profile() -> void:
+	if game == null:
+		return
+	var p: PlayerProgress = game.progress
+	var c: Dictionary = p.career
+	var stats: Label = profile_panel.get_node("ProfilePanel/Stats")
+	stats.text = "LEVEL %d      ACCOUNT XP %d\nBATTLES %d      WINS %d      LOSSES %d\nKILLS %d      DEATHS %d      DAMAGE %.0f\nSILVER EARNED %d      RP EARNED %d\nEAGLES %d      FREE RP %d" % [
+		p.account_level(), int(p.account_xp), int(c["battles"]), int(c["wins"]), int(c["losses"]),
+		int(c["kills"]), int(c["deaths"]), float(c["damage"]),
+		int(c["silver_earned"]), int(c["rp_earned"]), p.eagles, int(p.free_rp)]
+	var box: Label = profile_panel.get_node("ProfilePanel/DailyBox")
+	var txt := ""
+	for def in p.daily_list():
+		var prog := p.daily_progress(def["id"])
+		var done := prog >= float(def["goal"])
+		var claimed := p.daily_claimed(def["id"])
+		var state := "CLAIMED" if claimed else ("CLAIM +%d EAGLES" % int(def["eagles"]) if done else "%d / %d" % [int(prog), int(def["goal"])])
+		txt += "%s   %s\n" % [String(def["text"]), state]
+	box.text = txt
+	for i in 3:
+		var btn_name := "ClaimBtn%d" % i
+		var btn: Button = profile_panel.get_node_or_null("ProfilePanel/" + btn_name)
+		if btn != null:
+			btn.queue_free()
+	var defs := p.daily_list()
+	for i in defs.size():
+		var def: Dictionary = defs[i]
+		if p.daily_progress(def["id"]) >= float(def["goal"]) and not p.daily_claimed(def["id"]):
+			var cb := _button(profile_panel.get_node("ProfilePanel"), "CLAIM", Vector2(540, 288 + i * 42), Vector2(84, 32), 12, true)
+			cb.name = "ClaimBtn%d" % i
+			var captured: String = def["id"]
+			cb.pressed.connect(func():
+				game.progress.claim_daily(captured)
+				refresh_profile())
+
+func _build_store(root: Control) -> void:
+	var bg := ColorRect.new()
+	bg.color = Color(0.05, 0.06, 0.05, 0.96)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.add_child(bg)
+	var panel := _panel(root, Rect2(Vector2(80, 70), Vector2(640, 560)))
+	panel.name = "StorePanel"
+	_label(panel, "STORE", Vector2(20, 14), 22, COL_GOLD)
+	var back := _button(panel, "BACK", Vector2(540, 12), Vector2(84, 36), 14)
+	back.pressed.connect(func(): show_page("garage"))
+	var bal := _label(panel, "", Vector2(20, 56), 15, Color(0.75, 0.85, 0.95))
+	bal.name = "Balance"
+	_label(panel, "BOOSTERS  (consumed in your next battle)", Vector2(20, 92), 14, COL_DIM)
+	var b1 := _button(panel, "BUY  +50% SILVER   25 EAGLES", Vector2(20, 124), Vector2(300, 44), 13)
+	b1.name = "BuySilver"
+	b1.pressed.connect(func():
+		game.progress.buy_booster("silver")
+		refresh_store())
+	var a1 := _button(panel, "ARM", Vector2(340, 124), Vector2(80, 44), 13)
+	a1.name = "ArmSilver"
+	a1.pressed.connect(func():
+		var p: PlayerProgress = game.progress
+		p.arm_booster("silver", not bool(p.booster_arm.get("silver", false)))
+		refresh_store())
+	var b2 := _button(panel, "BUY  +50% RESEARCH   25 EAGLES", Vector2(20, 180), Vector2(300, 44), 13)
+	b2.name = "BuyRp"
+	b2.pressed.connect(func():
+		game.progress.buy_booster("rp")
+		refresh_store())
+	var a2 := _button(panel, "ARM", Vector2(340, 180), Vector2(80, 44), 13)
+	a2.name = "ArmRp"
+	a2.pressed.connect(func():
+		var p: PlayerProgress = game.progress
+		p.arm_booster("rp", not bool(p.booster_arm.get("rp", false)))
+		refresh_store())
+	_label(panel, "GARAGE  SLOTS", Vector2(20, 250), 14, COL_DIM)
+	var slot_lbl := _label(panel, "", Vector2(20, 278), 14, COL_TXT)
+	slot_lbl.name = "SlotInfo"
+	var slot_btn := _button(panel, "BUY SLOT", Vector2(340, 272), Vector2(140, 44), 13, true)
+	slot_btn.pressed.connect(func():
+		game.progress.buy_slot()
+		refresh_store())
+
+func refresh_store() -> void:
+	if game == null:
+		return
+	var p: PlayerProgress = game.progress
+	(store_panel.get_node("StorePanel/Balance") as Label).text = "EAGLES  %d      SILVER  %d" % [p.eagles, p.silver]
+	(store_panel.get_node("StorePanel/BuySilver") as Button).text = "SILVER BOOSTER  x%d   BUY 25" % int(p.boosters.get("silver", 0))
+	(store_panel.get_node("StorePanel/BuyRp") as Button).text = "RESEARCH BOOSTER  x%d   BUY 25" % int(p.boosters.get("rp", 0))
+	var asb: Button = store_panel.get_node("StorePanel/ArmSilver")
+	asb.text = "ARMED" if bool(p.booster_arm.get("silver", false)) else "ARM"
+	var arb: Button = store_panel.get_node("StorePanel/ArmRp")
+	arb.text = "ARMED" if bool(p.booster_arm.get("rp", false)) else "ARM"
+	(store_panel.get_node("StorePanel/SlotInfo") as Label).text = "GARAGE %d / %d      NEXT SLOT  %d SILVER" % [p.owned.size(), p.slots, p.slot_cost()]

@@ -250,6 +250,8 @@ func _process(dt: float) -> void:
 		pip_fade -= dt
 	if hit_flash > 0.0:
 		hit_flash -= dt * 2.0
+	if incoming_t > 0.0:
+		incoming_t -= dt
 	for i in range(popups.size() - 1, -1, -1):
 		popups[i]["t"] -= dt
 		if popups[i]["t"] <= 0.0:
@@ -266,6 +268,13 @@ func add_popup(text: String, color: Color, dur := 2.4) -> void:
 
 func show_hit_flash() -> void:
 	hit_flash = 1.0
+
+var incoming_angle := 0.0
+var incoming_t := 0.0
+
+func show_incoming(screen_angle: float) -> void:
+	incoming_angle = screen_angle
+	incoming_t = 2.2
 
 func show_xray(info: Dictionary) -> void:
 	xray_data = info
@@ -303,6 +312,8 @@ func _on_draw() -> void:
 			_draw_scope(vp)
 		if hit_flash > 0.0:
 			root.draw_rect(Rect2(Vector2.ZERO, vp), Color(0.8, 0.1, 0.05, 0.28 * hit_flash), false, 14.0)
+		if incoming_t > 0.0:
+			_draw_incoming_arrow(vp)
 	if game.settings.show_fps:
 		root.draw_string(_font(14), Vector2(14, vp.y - 14), "FPS %d" % int(fps), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, COL_HUD_DIM)
 
@@ -312,6 +323,16 @@ func _project(world: Vector3) -> Variant:
 	if cam.is_position_behind(world):
 		return null
 	return cam.unproject_position(world)
+
+func _draw_incoming_arrow(vp: Vector2) -> void:
+	var center := vp * 0.5
+	var r := 130.0
+	var a := incoming_angle - PI * 0.5
+	var tip := center + Vector2(cos(a), sin(a)) * (r + 22.0)
+	var left := center + Vector2(cos(a - 0.42), sin(a - 0.42)) * r
+	var right := center + Vector2(cos(a + 0.42), sin(a + 0.42)) * r
+	var col := Color(0.95, 0.2, 0.12, clampf(incoming_t / 2.2, 0.15, 1.0))
+	root.draw_polygon(PackedVector2Array([tip, left, right]), PackedColorArray([col, col, col]))
 
 func _draw_crosshair(vp: Vector2) -> void:
 	if tank == null:

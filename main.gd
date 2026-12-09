@@ -21,6 +21,8 @@ var progress: PlayerProgress
 var rig: CameraRig
 var hud: BattleHud
 var menu: MenuUi
+var pending_mode := "Domination"
+var _menu_drag_hold := 0.0
 
 var shells: Array[Shell] = []
 var rng := RandomNumberGenerator.new()
@@ -91,6 +93,7 @@ func _ready() -> void:
 	menu.battle_pressed.connect(start_battle)
 	menu.exit_to_garage_pressed.connect(exit_to_garage)
 	menu.tank_selected.connect(_on_tank_selected)
+	menu.mode_changed.connect(func(mode: String): pending_mode = mode)
 
 	if not GameData.TANK_ORDER.is_empty() and GameData.TANKS.has(progress.selected):
 		match_dir.spawn_player(progress.selected)
@@ -501,6 +504,7 @@ func start_battle() -> void:
 		size = 1
 	if OS.get_environment("PW_MATCHTEST") != "":
 		size = maxi(int(OS.get_environment("PW_MATCHSIZE")) if OS.get_environment("PW_MATCHSIZE") != "" else 4, 1)
+	match_dir.battle_mode = pending_mode
 	match_dir.begin(progress.selected, size)
 	_wire_player()
 	player.can_fire = true
@@ -591,6 +595,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch or event is InputEventScreenDrag:
 		if state == STATE_BATTLE and player:
 			player.handle_touch_input(event)
+		elif state == STATE_MENU and event is InputEventScreenDrag:
+			_menu_orbit += (event as InputEventScreenDrag).relative.x * 0.012
+			_menu_drag_hold = 1.6
 	elif event is InputEventMouseButton and event.pressed:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_WHEEL_UP:
@@ -612,7 +619,10 @@ func _process(dt: float) -> void:
 	hud.cam = rig.cam
 	if match_dir != null:
 		hud.match_status = match_dir.team_status()
-	_menu_orbit += dt * 0.12
+	if _menu_drag_hold > 0.0:
+		_menu_drag_hold -= dt
+	else:
+		_menu_orbit += dt * 0.12
 
 func _physics_process(dt: float) -> void:
 	if player == null or match_dir == null or match_dir.tanks.is_empty():
@@ -754,6 +764,12 @@ func _resolve_tank_hit(s: Shell, hit: Dictionary, dir: Vector3) -> void:
 	var victim: Tank = hit["tank"]
 	if OS.get_environment("PW_DEBUG") != "":
 		print("PWDBG: tank hit victim=", victim.display_name, " shooter=", s.shooter.name, " plate=", hit.get("plate", "?"))
+	if victim != s.shooter and victim.has_method("notify_hit_by"):
+		victim.notify_hit_by(s.shooter.global_position)
+	if victim == player and s.shooter != null and s.shooter != player:
+		var sp: Vector3 = s.shooter.global_position + Vector3(0, 2.0, 0)
+		var local: Vector3 = rig.cam.global_transform.affine_inverse() * sp
+		hud.show_incoming(atan2(local.x, -local.z))
 	hit["flight"] = s.traveled + hit["dist"]
 	var report: Dictionary = victim.resolve_impact(s.shell_def, hit, dir)
 	report["shot_from"] = s.origin
@@ -912,15 +928,18 @@ func _end_killcam() -> void:
 	killcam_root = null
 
 func _report_hit(report: Dictionary) -> void:
+	var dmg := 0.0
+	if report.has("shell"):
+		dmg = float(report["shell"].get("damage", 0.0))
 	match report["result"]:
 		"pen":
-			hud.add_popup("PENETRATION", Color(0.95, 0.85, 0.4))
+			hud.add_popup("PENETRATION  -%d HP" % int(dmg), Color(0.95, 0.85, 0.4))
 		"ric":
 			hud.add_popup("RICOCHET!", Color(0.65, 0.8, 1.0))
 		"nonpen":
 			hud.add_popup("NON-PENETRATION", Color(0.75, 0.75, 0.7))
 		"blast":
-			hud.add_popup("BLAST DAMAGE", Color(0.95, 0.7, 0.3))
+			hud.add_popup("BLAST DAMAGE  -%d HP" % int(dmg), Color(0.95, 0.7, 0.3))
 		"era":
 			hud.add_popup("ERA ABSORBED THE JET", Color(1.0, 0.75, 0.3))
 		"slat":

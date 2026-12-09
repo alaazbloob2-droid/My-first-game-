@@ -384,7 +384,7 @@ const TANKS := {
 		"turret": {"pivot": Vector3(0, 1.60, 0.08), "offset": Vector3.ZERO},
 		"track_width": 2.7,
 		"max_speed": 18.0, "accel": 3.2, "brake": 6.0,
-		"colors": {"hull": Color(0.28, 0.32, 0.22), "turret": Color(0.30, 0.34, 0.24), "hull_dark": Color(0.20, 0.23, 0.16), "track": Color(0.22, 0.22, 0.22), "wheel": Color(0.18, 0.18, 0.18), "accent": Color(0.40, 0.44, 0.32)},
+		"colors": {"hull": Color(0.40, 0.42, 0.40), "turret": Color(0.42, 0.44, 0.42), "hull_dark": Color(0.27, 0.29, 0.28), "track": Color(0.20, 0.20, 0.21), "wheel": Color(0.17, 0.17, 0.18), "accent": Color(0.50, 0.52, 0.50)},
 		"gun": "l7a3",
 		"mg": {"gun": "mg3"},
 		"plates": [
@@ -452,7 +452,7 @@ const TANKS := {
 		"turret": {"pivot": Vector3(0, 1.76, -0.33), "offset": Vector3.ZERO},
 		"track_width": 2.8,
 		"max_speed": 20.0, "accel": 3.8, "brake": 6.5,
-		"colors": {"hull": Color(0.28, 0.32, 0.22), "turret": Color(0.30, 0.34, 0.24), "hull_dark": Color(0.20, 0.23, 0.16), "track": Color(0.22, 0.22, 0.22), "wheel": Color(0.18, 0.18, 0.18), "accent": Color(0.40, 0.44, 0.32)},
+		"colors": {"hull": Color(0.40, 0.42, 0.40), "turret": Color(0.42, 0.44, 0.42), "hull_dark": Color(0.27, 0.29, 0.28), "track": Color(0.20, 0.20, 0.21), "wheel": Color(0.17, 0.17, 0.18), "accent": Color(0.50, 0.52, 0.50)},
 		"gun": "rh120_l44",
 		"mg": {"gun": "mg3"},
 		"plates": [
@@ -520,7 +520,7 @@ const TANKS := {
 		"turret": {"pivot": Vector3(0, 0.90, -0.10), "offset": Vector3.ZERO},
 		"track_width": 2.72,
 		"max_speed": 20.0, "accel": 4.0, "brake": 6.5,
-		"colors": {"hull": Color(0.28, 0.32, 0.22), "turret": Color(0.30, 0.34, 0.24), "hull_dark": Color(0.20, 0.23, 0.16), "track": Color(0.22, 0.22, 0.22), "wheel": Color(0.18, 0.18, 0.18), "accent": Color(0.40, 0.44, 0.32)},
+		"colors": {"hull": Color(0.40, 0.42, 0.40), "turret": Color(0.42, 0.44, 0.42), "hull_dark": Color(0.27, 0.29, 0.28), "track": Color(0.20, 0.20, 0.21), "wheel": Color(0.17, 0.17, 0.18), "accent": Color(0.50, 0.52, 0.50)},
 		"gun": "rh120_l55",
 		"mg": {"gun": "mg3"},
 		"plates": [
@@ -588,7 +588,7 @@ const TANKS := {
 		"turret": {"pivot": Vector3(0, 1.42, 0.27), "offset": Vector3.ZERO},
 		"track_width": 2.8,
 		"max_speed": 15.0, "accel": 2.6, "brake": 5.5,
-		"colors": {"hull": Color(0.29, 0.32, 0.23), "turret": Color(0.31, 0.34, 0.25), "hull_dark": Color(0.21, 0.24, 0.17), "track": Color(0.22, 0.22, 0.22), "wheel": Color(0.18, 0.18, 0.18), "accent": Color(0.41, 0.44, 0.33)},
+		"colors": {"hull": Color(0.64, 0.55, 0.33), "turret": Color(0.66, 0.57, 0.35), "hull_dark": Color(0.46, 0.39, 0.23), "track": Color(0.22, 0.21, 0.19), "wheel": Color(0.18, 0.17, 0.16), "accent": Color(0.72, 0.63, 0.40)},
 		"gun": "m68",
 		"mg": {"gun": "m73"},
 		"plates": [
@@ -656,7 +656,7 @@ const TANKS := {
 		"turret": {"pivot": Vector3(0, 1.70, 0.06), "offset": Vector3.ZERO},
 		"track_width": 2.3,
 		"max_speed": 19.0, "accel": 3.4, "brake": 6.0,
-		"colors": {"hull": Color(0.29, 0.32, 0.23), "turret": Color(0.31, 0.34, 0.25), "hull_dark": Color(0.21, 0.24, 0.17), "track": Color(0.22, 0.22, 0.22), "wheel": Color(0.18, 0.18, 0.18), "accent": Color(0.41, 0.44, 0.33)},
+		"colors": {"hull": Color(0.64, 0.55, 0.33), "turret": Color(0.66, 0.57, 0.35), "hull_dark": Color(0.46, 0.39, 0.23), "track": Color(0.22, 0.21, 0.19), "wheel": Color(0.18, 0.17, 0.16), "accent": Color(0.72, 0.63, 0.40)},
 		"gun": "m81e1",
 		"mg": {"gun": "m73"},
 		"plates": [
@@ -718,7 +718,7 @@ const TANKS := {
 		"turret": {"pivot": Vector3(0, 1.54, -1.11), "offset": Vector3.ZERO},
 		"track_width": 2.4,
 		"max_speed": 18.0, "accel": 3.0, "brake": 6.0,
-		"colors": {"hull": Color(0.29, 0.32, 0.23), "turret": Color(0.31, 0.34, 0.25), "hull_dark": Color(0.21, 0.24, 0.17), "track": Color(0.22, 0.22, 0.22), "wheel": Color(0.18, 0.18, 0.18), "accent": Color(0.41, 0.44, 0.33)},
+		"colors": {"hull": Color(0.64, 0.55, 0.33), "turret": Color(0.66, 0.57, 0.35), "hull_dark": Color(0.46, 0.39, 0.23), "track": Color(0.22, 0.21, 0.19), "wheel": Color(0.18, 0.17, 0.16), "accent": Color(0.72, 0.63, 0.40)},
 		"gun": "m35_105",
 		"mg": {"gun": "m240"},
 		"plates": [
@@ -786,7 +786,7 @@ const TANKS := {
 		"turret": {"pivot": Vector3(0, 2.08, 0.27), "offset": Vector3.ZERO},
 		"track_width": 2.6,
 		"max_speed": 18.0, "accel": 3.0, "brake": 6.0,
-		"colors": {"hull": Color(0.29, 0.32, 0.23), "turret": Color(0.31, 0.34, 0.25), "hull_dark": Color(0.21, 0.24, 0.17), "track": Color(0.22, 0.22, 0.22), "wheel": Color(0.18, 0.18, 0.18), "accent": Color(0.41, 0.44, 0.33)},
+		"colors": {"hull": Color(0.64, 0.55, 0.33), "turret": Color(0.66, 0.57, 0.35), "hull_dark": Color(0.46, 0.39, 0.23), "track": Color(0.22, 0.21, 0.19), "wheel": Color(0.18, 0.17, 0.16), "accent": Color(0.72, 0.63, 0.40)},
 		"gun": "m242",
 		"mg": {"gun": "m240"},
 		"plates": [
@@ -852,7 +852,7 @@ const TANKS := {
 		"turret": {"pivot": Vector3(0, 1.46, -0.05), "offset": Vector3.ZERO},
 		"track_width": 2.85,
 		"max_speed": 19.0, "accel": 4.2, "brake": 6.5,
-		"colors": {"hull": Color(0.29, 0.32, 0.23), "turret": Color(0.31, 0.34, 0.25), "hull_dark": Color(0.21, 0.24, 0.17), "track": Color(0.22, 0.22, 0.22), "wheel": Color(0.18, 0.18, 0.18), "accent": Color(0.41, 0.44, 0.33)},
+		"colors": {"hull": Color(0.64, 0.55, 0.33), "turret": Color(0.66, 0.57, 0.35), "hull_dark": Color(0.46, 0.39, 0.23), "track": Color(0.22, 0.21, 0.19), "wheel": Color(0.18, 0.17, 0.16), "accent": Color(0.72, 0.63, 0.40)},
 		"gun": "m256",
 		"mg": {"gun": "m240"},
 		"plates": [
@@ -914,7 +914,7 @@ const TANKS := {
 		"turret": {"pivot": Vector3(0, 1.70, -0.85), "offset": Vector3.ZERO},
 		"track_width": 2.72,
 		"max_speed": 11.0, "accel": 2.0, "brake": 5.0,
-		"colors": {"hull": Color(0.29, 0.32, 0.23), "turret": Color(0.31, 0.34, 0.25), "hull_dark": Color(0.21, 0.24, 0.17), "track": Color(0.22, 0.22, 0.22), "wheel": Color(0.18, 0.18, 0.18), "accent": Color(0.41, 0.44, 0.33)},
+		"colors": {"hull": Color(0.64, 0.55, 0.33), "turret": Color(0.66, 0.57, 0.35), "hull_dark": Color(0.46, 0.39, 0.23), "track": Color(0.22, 0.21, 0.19), "wheel": Color(0.18, 0.17, 0.16), "accent": Color(0.72, 0.63, 0.40)},
 		"gun": "m185",
 		"mg": {"gun": "m73"},
 		"plates": [
@@ -976,7 +976,7 @@ const TANKS := {
 		"turret": {"pivot": Vector3(0, 1.99, 0.72), "offset": Vector3.ZERO},
 		"track_width": 2.5,
 		"max_speed": 19.0, "accel": 3.6, "brake": 6.0,
-		"colors": {"hull": Color(0.34, 0.36, 0.26), "turret": Color(0.36, 0.38, 0.28), "hull_dark": Color(0.25, 0.27, 0.19), "track": Color(0.22, 0.22, 0.22), "wheel": Color(0.18, 0.18, 0.18), "accent": Color(0.44, 0.46, 0.34)},
+		"colors": {"hull": Color(0.30, 0.36, 0.21), "turret": Color(0.32, 0.38, 0.23), "hull_dark": Color(0.22, 0.26, 0.15), "track": Color(0.20, 0.20, 0.20), "wheel": Color(0.17, 0.17, 0.17), "accent": Color(0.40, 0.46, 0.28)},
 		"gun": "2a72",
 		"mg": {"gun": "pkt"},
 		"plates": [
@@ -1036,7 +1036,7 @@ const TANKS := {
 		"turret": {"pivot": Vector3(0, 2.21, -0.57), "offset": Vector3.ZERO},
 		"track_width": 2.6,
 		"max_speed": 18.0, "accel": 3.4, "brake": 6.0,
-		"colors": {"hull": Color(0.34, 0.36, 0.26), "turret": Color(0.36, 0.38, 0.28), "hull_dark": Color(0.25, 0.27, 0.19), "track": Color(0.22, 0.22, 0.22), "wheel": Color(0.18, 0.18, 0.18), "accent": Color(0.44, 0.46, 0.34)},
+		"colors": {"hull": Color(0.30, 0.36, 0.21), "turret": Color(0.32, 0.38, 0.23), "hull_dark": Color(0.22, 0.26, 0.15), "track": Color(0.20, 0.20, 0.20), "wheel": Color(0.17, 0.17, 0.17), "accent": Color(0.40, 0.46, 0.28)},
 		"gun": "2a72",
 		"mg": {"gun": "pkt"},
 		"plates": [
@@ -1096,7 +1096,7 @@ const TANKS := {
 		"turret": {"pivot": Vector3(0, 1.50, -0.20), "offset": Vector3.ZERO},
 		"track_width": 2.6,
 		"max_speed": 16.0, "accel": 3.0, "brake": 5.5,
-		"colors": {"hull": Color(0.34, 0.36, 0.26), "turret": Color(0.36, 0.38, 0.28), "hull_dark": Color(0.25, 0.27, 0.19), "track": Color(0.22, 0.22, 0.22), "wheel": Color(0.18, 0.18, 0.18), "accent": Color(0.44, 0.46, 0.34)},
+		"colors": {"hull": Color(0.30, 0.36, 0.21), "turret": Color(0.32, 0.38, 0.23), "hull_dark": Color(0.22, 0.26, 0.15), "track": Color(0.20, 0.20, 0.20), "wheel": Color(0.17, 0.17, 0.17), "accent": Color(0.40, 0.46, 0.28)},
 		"gun": "2a46",
 		"mg": {"gun": "pkt"},
 		"plates": [
@@ -1158,7 +1158,7 @@ const TANKS := {
 		"turret": {"pivot": Vector3(0, 1.47, -0.36), "offset": Vector3.ZERO},
 		"track_width": 2.8,
 		"max_speed": 16.0, "accel": 3.0, "brake": 5.5,
-		"colors": {"hull": Color(0.34, 0.36, 0.26), "turret": Color(0.36, 0.38, 0.28), "hull_dark": Color(0.25, 0.27, 0.19), "track": Color(0.22, 0.22, 0.22), "wheel": Color(0.18, 0.18, 0.18), "accent": Color(0.44, 0.46, 0.34)},
+		"colors": {"hull": Color(0.30, 0.36, 0.21), "turret": Color(0.32, 0.38, 0.23), "hull_dark": Color(0.22, 0.26, 0.15), "track": Color(0.20, 0.20, 0.20), "wheel": Color(0.17, 0.17, 0.17), "accent": Color(0.40, 0.46, 0.28)},
 		"gun": "2a46v",
 		"mg": {"gun": "pkt"},
 		"plates": [
@@ -1232,7 +1232,7 @@ const TANKS := {
 		"turret": {"pivot": Vector3(0, 1.80, 0.0), "offset": Vector3.ZERO},
 		"track_width": 3.0,
 		"max_speed": 12.0, "accel": 2.2, "brake": 5.0,
-		"colors": {"hull": Color(0.34, 0.36, 0.26), "turret": Color(0.36, 0.38, 0.28), "hull_dark": Color(0.25, 0.27, 0.19), "track": Color(0.22, 0.22, 0.22), "wheel": Color(0.18, 0.18, 0.18), "accent": Color(0.44, 0.46, 0.34)},
+		"colors": {"hull": Color(0.30, 0.36, 0.21), "turret": Color(0.32, 0.38, 0.23), "hull_dark": Color(0.22, 0.26, 0.15), "track": Color(0.20, 0.20, 0.20), "wheel": Color(0.17, 0.17, 0.17), "accent": Color(0.40, 0.46, 0.28)},
 		"gun": "2a44",
 		"plates": [
 			{"id": "glacis", "label": "Upper front", "thick": 20.0, "normalize": 30.0,
@@ -1293,7 +1293,7 @@ const TANKS := {
 		"turret": {"pivot": Vector3(0, 1.88, -0.16), "offset": Vector3.ZERO},
 		"track_width": 3.56,
 		"max_speed": 19.0, "accel": 3.8, "brake": 6.5,
-		"colors": {"hull": Color(0.34, 0.36, 0.26), "turret": Color(0.36, 0.38, 0.28), "hull_dark": Color(0.25, 0.27, 0.19), "track": Color(0.22, 0.22, 0.22), "wheel": Color(0.18, 0.18, 0.18), "accent": Color(0.44, 0.46, 0.34)},
+		"colors": {"hull": Color(0.30, 0.36, 0.21), "turret": Color(0.32, 0.38, 0.23), "hull_dark": Color(0.22, 0.26, 0.15), "track": Color(0.20, 0.20, 0.20), "wheel": Color(0.17, 0.17, 0.17), "accent": Color(0.40, 0.46, 0.28)},
 		"gun": "kba3",
 		"mg": {"gun": "pkt"},
 		"plates": [

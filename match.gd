@@ -29,8 +29,10 @@ var player: Tank = null
 var team_size := 16
 var player_lives := 6
 var tickets := {"blue": AI_BASE_TICKETS, "red": AI_BASE_TICKETS}
+var battle_mode := "Domination"
+const TDM_KILL_TARGET := 24
 var scores := {"blue": 0, "red": 0}
-var match_time := 900.0
+var match_time := 1800.0
 var match_active := false
 var started_at := 0
 
@@ -67,7 +69,7 @@ func begin(player_tank_id: String, p_team_size := 16) -> void:
 	player_lives = 6
 	tickets = {"blue": AI_BASE_TICKETS, "red": AI_BASE_TICKETS}
 	scores = {"blue": 0, "red": 0}
-	match_time = 900.0
+	match_time = 1800.0
 	match_active = true
 	_respawn_queue.clear()
 	_shot_log.clear()
@@ -331,7 +333,13 @@ func _on_tank_killed(kill_info: Dictionary, victim: Tank) -> void:
 	if ki.has("tank") and is_instance_valid(ki["tank"]):
 		killer = ki["tank"]
 	var killer_team := "red" if victim.team == 0 else "blue"
-	if victim.team == 0:
+	if battle_mode == "TDM":
+		if scores["blue"] >= TDM_KILL_TARGET or scores["red"] >= TDM_KILL_TARGET:
+			_finish()
+			return
+		tickets["blue"] = maxi(1, tickets["blue"])
+		tickets["red"] = maxi(1, tickets["red"])
+	elif victim.team == 0:
 		tickets["blue"] = maxi(0, tickets["blue"] - 1)
 	else:
 		tickets["red"] = maxi(0, tickets["red"] - 1)

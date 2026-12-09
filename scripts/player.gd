@@ -202,6 +202,10 @@ func _physics_process(delta: float) -> void:
 	elif Input.is_action_just_pressed("jump"):
 		velocity.y = 5.8
 	move_and_slide()
+	if position.y < game.world.ground_height(position) - 25.0:
+		position = Vector3(0, game.world.ground_height(Vector3(0, 0, 16)) + 1.0, 16)
+		velocity = Vector3.ZERO
+		game.hud.toast("RECOVERED — fell out of the world", Color(1, 0.6, 0.4))
 	var flat := Vector2(velocity.x, velocity.z).length()
 	if is_on_floor() and flat > 1.0:
 		step_dist += flat * delta

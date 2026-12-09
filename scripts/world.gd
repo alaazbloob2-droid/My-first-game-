@@ -82,7 +82,7 @@ func _build_hill() -> void:
 		cm.radial_segments = 14
 		cyl.mesh = cm
 		cyl.material_override = _mat(Color(0.33, 0.31, 0.27), 1.0)
-		cyl.position = Vector3(0, h - 0.5, 0)
+		cyl.position = Vector3(0, -0.5, 0)
 		cyl.rotation.y = randf() * TAU
 		ground_root.add_child(cyl)
 		var cs := CollisionShape3D.new()

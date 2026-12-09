@@ -485,7 +485,7 @@ func tick_soldiers(delta: float) -> void:
 		if medic:
 			var healed := false
 			for s2 in soldiers:
-				if s2 !== s and s2.get("alive", false) and (s2["pos"] - s["pos"]).length() < 8.0 and s2["hp"] < 100.0:
+				if s2 != s and s2.get("alive", false) and (s2["pos"] - s["pos"]).length() < 8.0 and s2["hp"] < 100.0:
 					s2["hp"] = minf(100.0, s2["hp"] + 8.0 * delta)
 					healed = true
 			if game.player.health < 100.0 and (pp - s["pos"]).length() < 8.0:

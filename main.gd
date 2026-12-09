@@ -22,6 +22,7 @@ var rig: CameraRig
 var hud: BattleHud
 var menu: MenuUi
 var pending_mode := "Domination"
+var _rewards_paid := false
 var _menu_drag_hold := 0.0
 
 var shells: Array[Shell] = []
@@ -360,6 +361,22 @@ func _uitest() -> void:
 	menu.show_page("pause")
 	toggle_pause()
 	print("UITEST: resumed state=", state, " any menu=", menu.is_menu_visible())
+	exit_to_garage()
+	await get_tree().create_timer(0.5).timeout
+	var batb: Button = menu._battle_btn
+	var br := batb.get_global_rect()
+	var bmm := InputEventMouseMotion.new()
+	bmm.position = br.get_center() * vscale
+	Input.parse_input_event(bmm)
+	await get_tree().process_frame
+	var bmd := InputEventMouseButton.new()
+	bmd.button_index = MOUSE_BUTTON_LEFT
+	bmd.pressed = true
+	bmd.position = br.get_center() * vscale
+	Input.parse_input_event(bmd)
+	await get_tree().process_frame
+	await get_tree().create_timer(0.8).timeout
+	print("UITEST: battle btn tap state=", state, " menu visible=", menu.is_menu_visible(), " active=", match_dir.match_active)
 	menu.show_page("garage")
 	print("UITEST: DONE")
 	get_tree().quit(0)
@@ -568,6 +585,7 @@ func apply_video_settings() -> void:
 func start_battle() -> void:
 	if player == null:
 		return
+	_rewards_paid = false
 	state = STATE_BATTLE
 	var size := 16
 	if _test_mode():
@@ -593,6 +611,12 @@ func exit_to_garage() -> void:
 	menu.show_page("garage")
 	if player != null:
 		player.can_fire = false
+	var left_early: bool = match_dir.match_active and not _rewards_paid
+	if left_early:
+		_rewards_paid = true
+		var breakdown: Dictionary = progress.apply_match_rewards(match_dir.player_perf())
+		menu.show_toast("BATTLE ENDED   SILVER +%d   RP +%d -> %s" % [
+			int(breakdown["silver_net"]), int(breakdown["rp"]), String(breakdown["rp_target"])])
 	match_dir.match_active = false
 	reset_field()
 	audio.update_engine(0.0, 0.0, 0.016, false)
@@ -655,6 +679,7 @@ func _on_results_done() -> void:
 func _on_match_ended(result: Dictionary) -> void:
 	_end_killcam()
 	state = STATE_PAUSED
+	_rewards_paid = true
 	var breakdown: Dictionary = progress.apply_match_rewards(match_dir.player_perf())
 	hud.show_results(result, match_dir.player_perf(), breakdown)
 	audio.play_ui("ui_click", -4.0)

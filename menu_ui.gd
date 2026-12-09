@@ -57,6 +57,7 @@ var garage: Control
 var settings_panel: Control
 var controls_panel: Control
 var pause_panel: Control
+var _toast: Label = null
 var profile_panel: Control
 var store_panel: Control
 var current_page := ""
@@ -105,60 +106,50 @@ func _label(parent: Control, text: String, pos: Vector2, size: int, color: Color
 	parent.add_child(l)
 	return l
 
-static var _ui_btn_tex: Texture2D
-static var _ui_btn_down_tex: Texture2D
-static var _ui_btn_accent_tex: Texture2D
-static var _ui_btn_accent_down_tex: Texture2D
 static var _ui_panel_tex: Texture2D
-
-func _tex_button_style(tex: Texture2D) -> StyleBoxTexture:
-	var sb := StyleBoxTexture.new()
-	sb.texture = tex
-	sb.texture_margin_left = 8.0
-	sb.texture_margin_right = 8.0
-	sb.texture_margin_top = 8.0
-	sb.texture_margin_bottom = 8.0
-	sb.content_margin_left = 10.0
-	sb.content_margin_right = 10.0
-	sb.content_margin_top = 6.0
-	sb.content_margin_bottom = 6.0
-	return sb
 
 func _button(parent: Control, text: String, pos: Vector2, size: Vector2, font_size: int, accent := false) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.position = pos
 	b.size = size
-	if _ui_btn_tex == null:
-		_ui_btn_tex = load("res://assets/ui/grey_button00.png")
-		_ui_btn_down_tex = load("res://assets/ui/grey_button01.png")
-		_ui_btn_accent_tex = load("res://assets/ui/blue_button00.png")
-		_ui_btn_accent_down_tex = load("res://assets/ui/blue_button01.png")
-		_ui_panel_tex = load("res://assets/ui/grey_panel.png")
-	if _ui_btn_tex != null:
-		var tex: Texture2D = _ui_btn_accent_tex if accent else _ui_btn_tex
-		var tex_down: Texture2D = _ui_btn_accent_down_tex if accent else _ui_btn_down_tex
-		b.add_theme_stylebox_override("normal", _tex_button_style(tex))
-		b.add_theme_stylebox_override("hover", _tex_button_style(tex))
-		b.add_theme_stylebox_override("pressed", _tex_button_style(tex_down))
-		b.add_theme_stylebox_override("disabled", _tex_button_style(tex))
-	else:
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.16, 0.2, 0.15, 0.95) if not accent else Color(0.55, 0.42, 0.16, 0.95)
-		sb.border_color = COL_LINE if not accent else COL_GOLD
-		sb.set_border_width_all(2)
-		sb.set_corner_radius_all(10)
-		b.add_theme_stylebox_override("normal", sb)
-		var sbp := sb.duplicate()
-		sbp.bg_color = sb.bg_color.lightened(0.15)
-		b.add_theme_stylebox_override("pressed", sbp)
-		b.add_theme_stylebox_override("hover", sb)
+	b.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.42, 0.32, 0.10, 0.97) if accent else Color(0.12, 0.15, 0.12, 0.95)
+	sb.border_color = COL_GOLD if accent else COL_LINE
+	sb.set_border_width_all(2 if accent else 1)
+	sb.set_corner_radius_all(9)
+	b.add_theme_stylebox_override("normal", sb)
+	var sbh := sb.duplicate()
+	sbh.bg_color = sb.bg_color.lightened(0.08)
+	b.add_theme_stylebox_override("hover", sbh)
+	var sbp := sb.duplicate()
+	sbp.bg_color = sb.bg_color.lightened(0.18)
+	b.add_theme_stylebox_override("pressed", sbp)
+	b.add_theme_stylebox_override("disabled", sb)
 	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	b.add_theme_color_override("font_color", Color(1, 0.97, 0.9) if accent else COL_TXT)
 	b.add_theme_font_size_override("font_size", font_size)
 	b.pressed.connect(func(): game.audio.play_ui("ui_click", -6.0))
 	parent.add_child(b)
 	return b
+
+func show_toast(msg: String) -> void:
+	if _toast == null or not is_instance_valid(_toast):
+		_toast = Label.new()
+		_toast.anchor_left = 0.0
+		_toast.anchor_right = 1.0
+		_toast.offset_top = 96.0
+		_toast.offset_bottom = 132.0
+		_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_toast.add_theme_font_size_override("font_size", 20)
+		_toast.add_theme_color_override("font_color", COL_GOLD)
+		add_child(_toast)
+	_toast.text = msg
+	_toast.modulate = Color(1, 1, 1, 1)
+	var tw := create_tween()
+	tw.tween_interval(2.2)
+	tw.tween_property(_toast, "modulate:a", 0.0, 1.4)
 
 func _panel(parent: Control, rect: Rect2) -> Panel:
 	var p := Panel.new()
@@ -173,7 +164,7 @@ func _panel(parent: Control, rect: Rect2) -> Panel:
 		sb.texture_margin_right = 12.0
 		sb.texture_margin_top = 12.0
 		sb.texture_margin_bottom = 12.0
-		sb.modulate_color = Color(0.62, 0.68, 0.62)
+		sb.modulate_color = Color(0.34, 0.38, 0.34)
 		p.add_theme_stylebox_override("panel", sb)
 	else:
 		var sb := StyleBoxFlat.new()

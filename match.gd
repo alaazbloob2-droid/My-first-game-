@@ -41,8 +41,9 @@ var _last_seen := {}
 var _spot_timer := 0.0
 var _respawn_queue: Array = []
 var _shot_log: Array = []
-var _player_perf := {"kills": 0, "assists": 0, "damage": 0.0, "spots": 0, "deaths": 0}
+var _player_perf := {"kills": 0, "assists": 0, "damage": 0.0, "spots": 0, "deaths": 0, "points": 0}
 var _player_spotted_ids := {}
+var _zone_visuals: Array = []
 var _rng := RandomNumberGenerator.new()
 var _live_lods := 0
 var _spawn_queue: Array = []
@@ -74,7 +75,7 @@ func begin(player_tank_id: String, p_team_size := 16) -> void:
 	match_active = true
 	_respawn_queue.clear()
 	_shot_log.clear()
-	_player_perf = {"kills": 0, "assists": 0, "damage": 0.0, "spots": 0, "deaths": 0}
+	_player_perf = {"kills": 0, "assists": 0, "damage": 0.0, "spots": 0, "deaths": 0, "points": 0}
 	_player_spotted_ids.clear()
 	started_at = Time.get_ticks_msec()
 	_setup_zones()
@@ -102,6 +103,7 @@ func _setup_zones() -> void:
 		{"letter": "B", "x": 0.0, "z": 0.0},
 		{"letter": "C", "x": 260.0, "z": 160.0},
 	]
+	_clear_zone_markers()
 	for d in defs:
 		var h: float = world.terrain_height(d["x"], d["z"])
 		zones.append({
@@ -110,6 +112,76 @@ func _setup_zones() -> void:
 			"owner": "",
 			"cap": 0.0,
 		})
+		_build_zone_marker(zones[zones.size() - 1])
+	_update_zone_visuals()
+
+func _zone_color(owner: String) -> Color:
+	if owner == "blue":
+		return Color(0.35, 0.65, 1.0)
+	if owner == "red":
+		return Color(1.0, 0.4, 0.32)
+	return Color(0.92, 0.87, 0.6)
+
+func _clear_zone_markers() -> void:
+	for n in _zone_visuals:
+		for m in n.values():
+			if m is Node and is_instance_valid(m):
+				m.queue_free()
+	_zone_visuals.clear()
+
+func _build_zone_marker(z: Dictionary) -> void:
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(0.9, 0.85, 0.6, 0.3)
+	var beam := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 1.2
+	cyl.bottom_radius = 1.2
+	cyl.height = 70.0
+	cyl.radial_segments = 10
+	cyl.material = mat
+	beam.mesh = cyl
+	beam.position = z["pos"] + Vector3(0, 35.0, 0)
+	main.add_child(beam)
+	var ring := MeshInstance3D.new()
+	var tor := TorusMesh.new()
+	tor.inner_radius = ZONE_RADIUS - 1.4
+	tor.outer_radius = ZONE_RADIUS + 1.4
+	tor.rings = 48
+	tor.ring_segments = 6
+	tor.material = mat
+	ring.mesh = tor
+	ring.position = z["pos"] + Vector3(0, 0.4, 0)
+	main.add_child(ring)
+	var disc := MeshInstance3D.new()
+	var dc := CylinderMesh.new()
+	dc.top_radius = ZONE_RADIUS
+	dc.bottom_radius = ZONE_RADIUS
+	dc.height = 0.08
+	dc.radial_segments = 40
+	dc.material = mat
+	disc.mesh = dc
+	disc.position = z["pos"] + Vector3(0, 0.15, 0)
+	main.add_child(disc)
+	var lbl := Label3D.new()
+	lbl.text = String(z["letter"])
+	lbl.font_size = 340
+	lbl.pixel_size = 0.05
+	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lbl.no_depth_test = true
+	lbl.outline_size = 52
+	lbl.position = z["pos"] + Vector3(0, 74.0, 0)
+	main.add_child(lbl)
+	_zone_visuals.append({"mat": mat, "label": lbl, "nodes": [beam, ring, disc, lbl]})
+
+func _update_zone_visuals() -> void:
+	for i in mini(zones.size(), _zone_visuals.size()):
+		var c := _zone_color(String(zones[i]["owner"]))
+		var mat: StandardMaterial3D = _zone_visuals[i]["mat"]
+		var cap: float = float(zones[i]["cap"])
+		mat.albedo_color = Color(c.r, c.g, c.b, 0.12 + 0.2 * cap)
+		(_zone_visuals[i]["label"] as Label3D).modulate = Color(c.r, c.g, c.b, 0.95)
 
 func zone_at(pos: Vector3) -> Dictionary:
 	for z in zones:
@@ -153,7 +225,12 @@ func _update_zones(dt: float) -> void:
 				z["cap"] = minf(1.0, float(z["cap"]) + rate)
 				if z["cap"] >= 1.0:
 					z["owner"] = mine
-					kill_added.emit("ZONE %s CAPTURED" % String(z["letter"]), Color(0.85, 0.72, 0.38))
+					scores[mine] += 2
+					var pmsg := "ZONE %s CAPTURED" % String(z["letter"])
+					if player != null and is_instance_valid(player) and player.alive and zone_at(player.global_position).get("letter", "") == z["letter"]:
+						_player_perf["points"] += 200
+						pmsg += "   +200 PTS"
+					kill_added.emit(pmsg, Color(0.85, 0.72, 0.38))
 			else:
 				z["cap"] = 1.0
 	var blue_zones := 0
@@ -171,6 +248,7 @@ func _update_zones(dt: float) -> void:
 	if _bleed["blue"] >= 1.0:
 		_bleed["blue"] = 0.0
 		tickets["blue"] = maxi(0, tickets["blue"] - 1)
+	_update_zone_visuals()
 	if tickets["red"] <= 0 or tickets["blue"] <= 0:
 		_finish()
 
@@ -380,6 +458,7 @@ func _update_spotting() -> void:
 				if e.player_controlled == false and team_key == "blue" and not _player_spotted_ids.has(e.get_instance_id()):
 					_player_spotted_ids[e.get_instance_id()] = true
 					_player_perf["spots"] += 1
+					_player_perf["points"] += 15
 		for id in spotted[team_key]:
 			if not new_set.has(id) and is_instance_valid(spotted[team_key][id]) and spotted[team_key][id].alive:
 				var seen_ms := int(_last_seen.get(id, 0))
@@ -450,7 +529,8 @@ func _on_tank_killed(kill_info: Dictionary, victim: Tank) -> void:
 		player_lives -= 1
 	elif killer == player:
 		_player_perf["kills"] += 1
-		kill_added.emit("YOU DESTROYED %s" % victim.display_name.to_upper(), Color(0.95, 0.85, 0.4))
+		_player_perf["points"] += 100
+		kill_added.emit("YOU DESTROYED %s   +100 PTS" % victim.display_name.to_upper(), Color(0.95, 0.85, 0.4))
 		_credit_assists(victim)
 	elif killer != null and killer.team == 0:
 		kill_added.emit("%s destroyed %s" % [killer.display_name, victim.display_name], Color(0.7, 0.85, 1.0))
@@ -479,7 +559,8 @@ func _credit_assists(victim: Tank) -> void:
 				pass
 	if not helpers.is_empty():
 		_player_perf["assists"] += 1
-		kill_added.emit("ASSIST: +team damage share", Color(0.75, 0.9, 0.7))
+		_player_perf["points"] += 50
+		kill_added.emit("ASSIST   +50 PTS", Color(0.75, 0.9, 0.7))
 
 func _process_respawns(dt: float) -> void:
 	for i in range(_respawn_queue.size() - 1, -1, -1):
@@ -601,6 +682,7 @@ func team_status() -> Dictionary:
 		"blue_alive": blue_alive, "red_alive": red_alive,
 		"blue_tickets": tickets["blue"], "red_tickets": tickets["red"],
 		"score_blue": scores["blue"], "score_red": scores["red"],
+		"player_points": int(_player_perf.get("points", 0)),
 		"time": maxf(0.0, match_time),
 		"zones": zones,
 	}

@@ -415,8 +415,9 @@ func apply_match_rewards(perf: Dictionary) -> Dictionary:
 	var win := bool(perf.get("win", false))
 	var bill := int(perf.get("repair_bill", 0))
 
-	var silver_earned := int(300.0 + damage * 0.9 + kills * 320.0 + spots * 90.0)
-	var rp_earned := int(140.0 + damage * 0.35 + kills * 110.0 + spots * 35.0)
+	var points := int(perf.get("points", 0))
+	var silver_earned := int(300.0 + damage * 0.9 + kills * 320.0 + spots * 90.0) + points * 2
+	var rp_earned := int(140.0 + damage * 0.35 + kills * 110.0 + spots * 35.0) + points
 	if win:
 		silver_earned = int(silver_earned * 1.5) + 400
 		rp_earned = int(rp_earned * 1.4) + 120
@@ -463,6 +464,7 @@ func apply_match_rewards(perf: Dictionary) -> Dictionary:
 		"silver_gross": silver_earned, "repair_bill": bill, "silver_net": net,
 		"rp": rp_earned, "rp_target": rp_target, "crew_xp": int(xp),
 		"free_rp": int(float(rp_earned) * FREE_RP_SHARE), "eagles": 2 if win else 1,
+		"points": points,
 	}
 
 ## Where unassigned RP goes: first locked tank on the selected tank's line,

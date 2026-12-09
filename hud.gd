@@ -165,6 +165,7 @@ func show_results(result: Dictionary, perf: Dictionary, breakdown: Dictionary) -
 		"SCORE  %d - %d" % [int(result.get("scores", {}).get("blue", 0)), int(result.get("scores", {}).get("red", 0))],
 		"KILLS %d   ASSISTS %d   SPOTS %d" % [int(perf.get("kills", 0)), int(perf.get("assists", 0)), int(perf.get("spots", 0))],
 		"DAMAGE DEALT  %.0f" % float(perf.get("damage", 0.0)),
+		"BATTLE POINTS  %d" % int(perf.get("points", 0)),
 		"",
 		"SILVER EARNED  %d" % int(breakdown.get("silver_gross", 0)),
 		"REPAIR BILL  -%d" % int(breakdown.get("repair_bill", 0)),
@@ -655,7 +656,7 @@ func _draw_match_status(vp: Vector2) -> void:
 		int(match_status.get("time", 0.0)) / 60, int(match_status.get("time", 0.0)) % 60,
 	]
 	root.draw_string(_font(17), Vector2(vp.x * 0.5 - 160, 26), top, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, COL_HUD)
-	var tick := "SPAWNS %d   LIVES %d" % [int(match_status.get("blue_tickets", 0)), 0]
+	var tick := "SPAWNS %d   POINTS %d" % [int(match_status.get("blue_tickets", 0)), int(match_status.get("player_points", 0))]
 	root.draw_string(_font(13), Vector2(vp.x * 0.5 - 130, 46), tick, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_HUD_DIM)
 	var zones: Array = match_status.get("zones", [])
 	if zones.is_empty():
@@ -689,6 +690,16 @@ func _draw_minimap(vp: Vector2) -> void:
 	root.draw_rect(Rect2(origin, Vector2(size, size)), COL_HUD_DIM, false, 2.0)
 	var half: float = game.world.HALF
 	var md: MatchDirector = game.match_dir
+	for z in md.zones:
+		var zp := Vector2(origin.x + (z["pos"].x / half + 1.0) * 0.5 * size, origin.y + (z["pos"].z / half + 1.0) * 0.5 * size)
+		var zr: float = md.ZONE_RADIUS / half * 0.5 * size
+		var zc := Color(0.9, 0.85, 0.55, 0.8)
+		if z["owner"] == "blue":
+			zc = Color(0.35, 0.65, 1.0, 0.9)
+		elif z["owner"] == "red":
+			zc = Color(1.0, 0.4, 0.32, 0.9)
+		root.draw_arc(zp, zr, 0.0, TAU, 40, zc, 1.5)
+		root.draw_string(_font(11), zp + Vector2(-4, 4), String(z["letter"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, zc)
 	for s in game.world.settlements:
 		var sp: Vector2 = Vector2(origin.x + (s["pos"].x / half + 1.0) * 0.5 * size, origin.y + (s["pos"].z / half + 1.0) * 0.5 * size)
 		root.draw_rect(Rect2(sp - Vector2(3, 3), Vector2(6, 6)), Color(0.6, 0.55, 0.45, 0.9), true)

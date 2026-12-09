@@ -130,6 +130,8 @@ func grant_reward(m: Dictionary) -> void:
 		game.story_unlocks.append(u)
 		if game.D.WEAPONS.has(u):
 			game.hud.radio_line("Braun: New stock on the shelf — the %s is yours to buy." % game.D.WEAPONS[u]["name"])
+		elif game.D.VEHICLES.has(u):
+			game.hud.radio_line("Braun: Vehicle board update — the %s is cleared for order." % game.D.VEHICLES[u]["name"])
 		else:
 			game.hud.radio_line("Wexler: Research done. %s blueprints ready to build." % game.D.STRUCTURES[u]["name"])
 

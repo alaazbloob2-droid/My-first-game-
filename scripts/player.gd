@@ -334,7 +334,7 @@ func _shoot(it: Dictionary, just: bool, held: bool) -> void:
 			hit_t = t
 			hit_e = e
 	if dir.y < -0.02:
-		var tg := (origin.y - game.world.ground_height(origin + dir * 200.0)) / -dir.y
+		var tg: float = (origin.y - game.world.ground_height(origin + dir * 200.0)) / -dir.y
 		if tg > 0.0 and tg < hit_t:
 			hit_t = tg
 			hit_e = {}
@@ -393,7 +393,7 @@ func _tick_grenades(delta: float) -> void:
 		gr["vel"] = Vector3(gr["vel"]) + Vector3(0, -14.0 * delta, 0)
 		n.position += Vector3(gr["vel"]) * delta
 		gr["t"] = float(gr["t"]) - delta
-		var gh := game.world.ground_height(n.position)
+		var gh: float = game.world.ground_height(n.position)
 		if n.position.y <= gh + 0.1 or float(gr["t"]) <= 0.0:
 			game.units.explosion(n.position, 130.0, 7.0, "us")
 			game.audio.sfx_3d("boom-2", n.position, 160.0)

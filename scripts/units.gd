@@ -286,7 +286,7 @@ func _sim_active(e: Dictionary, delta: float) -> void:
 
 func _sim_far(e: Dictionary, delta: float) -> void:
 	var d: Dictionary = e["d"]
-	var to_base := -e["pos"]
+	var to_base: Vector3 = -e["pos"]
 	e["pos"] += to_base.normalized() * float(d["speed"]) * delta
 
 func _enemy_attack(e: Dictionary, from: Vector3) -> void:
@@ -304,8 +304,8 @@ func _enemy_attack(e: Dictionary, from: Vector3) -> void:
 			game.audio.sfx_3d("shot-2", from, 130.0, -6.0, 0.9)
 			return
 	# shoot player or a soldier
-	var target_pos := game.player.position
-	var tp := game.player.take_damage(float(d["dmg"]) * randf_range(0.7, 1.1), from)
+	var target_pos: Vector3 = game.player.position
+	var tp: bool = game.player.take_damage(float(d["dmg"]) * randf_range(0.7, 1.1), from)
 	if not tp:
 		for sld in soldiers:
 			if sld.get("alive", false) and (sld["pos"] - from).length() < float(d["range"]):
@@ -340,7 +340,7 @@ func damage_enemy(e: Dictionary, dmg: float, faction: String) -> void:
 		return
 	e["hp"] -= dmg
 	if e["active"] and e["node"]:
-		var head := e["node"].get_node_or_null("Head")
+		var head: Node = e["node"].get_node_or_null("Head")
 		if head:
 			head.position.y += 0.02
 	if e["hp"] <= 0.0:
@@ -510,7 +510,7 @@ func tick_soldiers(delta: float) -> void:
 			_:
 				goal = Vector3(cos(s["walk_t"] * 0.11 + float(s["name"].hash())) * 25.0, 0, sin(s["walk_t"] * 0.13) * 25.0)
 				goal.y = game.world.ground_height(goal)
-		var d := goal - s["pos"]
+		var d: Vector3 = goal - s["pos"]
 		if d.length() > 2.0:
 			s["pos"] += d.normalized() * 3.2 * delta
 			s["walk_t"] += delta

@@ -57,7 +57,7 @@ func start_field(m: Dictionary) -> void:
 	field_total = int(f.get("salvage_targets", 1))
 	for i in field_total:
 		var p: Vector3 = game.units.spawn_pos(90.0, 150.0)
-		var node := game.world.box(game.world.city_root, p + Vector3(0, game.world.ground_height(p) + 0.5, 0), Vector3(1.0, 1.0, 1.0), Color(0.7, 0.75, 0.3))
+		var node: Node3D = game.world.box(game.world.city_root, p + Vector3(0, game.world.ground_height(p) + 0.5, 0), Vector3(1.0, 1.0, 1.0), Color(0.7, 0.75, 0.3))
 		field_targets.append({"pos": p, "node": node, "got": false})
 	var guards: int = int(f.get("guards", 4))
 	for i in guards:
@@ -142,7 +142,7 @@ func play_cutscene(m: Dictionary) -> void:
 		choice_pending = 0
 		game.hud.show_choice(["Board now with the maps", "Go back for Wexler"])
 	else:
-		var dur := 4.0 + m["text"].size() * 3.0
+		var dur: float = 4.0 + float(m["text"].size()) * 3.0
 		game.get_tree().create_timer(dur).timeout.connect(func():
 			if not cutscene:
 				return

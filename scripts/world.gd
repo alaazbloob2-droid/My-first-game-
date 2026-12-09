@@ -196,7 +196,7 @@ func _ruined_building(parent: Node3D, pos: Vector3, seedv: int) -> void:
 		box(parent, pos + Vector3(dx, h + floors * 3.2 + hh * 0.5, dz), Vector3(1.0, hh, 1.0), col.darkened(0.08))
 	for i in 5:
 		var a := TAU * float(i) / 5.0 + float(seedv % 10) * 0.3
-		var rr := max(w, dep) * 0.62
+		var rr: float = max(w, dep) * 0.62
 		var rp := pos + Vector3(cos(a) * rr, 0, sin(a) * rr)
 		var rh := 0.3 + fposmod(float((seedv * (i + 4)) % 20), 20.0) / 20.0 * 0.8
 		box(parent, rp + Vector3(0, h + rh * 0.5, 0), Vector3(1.4, rh, 1.2), col.darkened(0.15))

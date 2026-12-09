@@ -295,7 +295,7 @@ func show_choice(options: Array) -> void:
 	for c in cut_choice_box.get_children():
 		c.queue_free()
 	for i in options.size():
-		var idx := i
+		var idx: int = i
 		_btn(cut_choice_box, String(options[i]), func(): game.story.make_choice(idx))
 
 # ==================== PAUSE / SETTINGS ====================
@@ -455,7 +455,7 @@ func refresh_inventory() -> void:
 	for i in game.inventory.size():
 		var it: Dictionary = game.inventory[i]
 		var lab := _item_label(it)
-		var idx := i
+		var idx: int = i
 		_btn(inv_grid, "%s x%s" % [lab[0], lab[1]], func(): game.assign_to_hotbar(idx))
 	_label(inv_grid, "Tap an item to put it in the hotbar.", 14, Color(1, 1, 1, 0.55))
 
@@ -471,7 +471,7 @@ func refresh_shop() -> void:
 		elif d["cost"] > 0 and not (gid in game.story_unlocks):
 			_label(shop_list, "%s - LOCKED (story)" % d["name"], 16, Color(1, 1, 1, 0.4))
 		else:
-			var g2 := gid
+			var g2: String = gid
 			_btn(shop_list, "BUY %s - %d coins" % [d["name"], d["cost"]], func(): game.buy_gun(g2))
 	_label(shop_list, "--- AMMO ---", 16, Color(0.8, 0.9, 1))
 	for at in game.D.AMMO_BUY:
@@ -495,7 +495,7 @@ func refresh_vehicle_board() -> void:
 		if not (vid in game.story_unlocks):
 			_label(shop_list, "%s - LOCKED (story)" % v["name"], 16, Color(1, 1, 1, 0.4))
 			continue
-		var v2 := vid
+		var v2: String = vid
 		_btn(shop_list, "ORDER %s - %d coins" % [v["name"], v["cost"]], func(): game.buy_vehicle(v2))
 
 func refresh_office() -> void:
@@ -504,7 +504,7 @@ func refresh_office() -> void:
 	_label(office_list, "SQUAD: %d / 24    RESEARCH LEVEL: %d" % [game.units.soldiers.size(), game.research], 18, Color(1, 0.95, 0.7))
 	for i in game.units.soldiers.size():
 		var s: Dictionary = game.units.soldiers[i]
-		var si := i
+		var si: int = i
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 8)
 		office_list.add_child(row)
@@ -583,7 +583,7 @@ func _touch_btn(txt: String, action: String, pos: Vector2) -> void:
 
 func _joy_input(ev: InputEvent) -> void:
 	if ev is InputEventScreenTouch or ev is InputEventMouseButton:
-		var pressed := ev.pressed if ev is InputEventScreenTouch else (ev as InputEventMouseButton).pressed
+		var pressed: bool = ev.pressed if ev is InputEventScreenTouch else (ev as InputEventMouseButton).pressed
 		if pressed:
 			_joy_update(ev.position if ev is InputEventScreenTouch else (ev as InputEventMouseButton).position)
 		else:

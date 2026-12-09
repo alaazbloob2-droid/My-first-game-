@@ -344,9 +344,9 @@ func tick(delta: float) -> void:
 		if d.has("produces") and produce and not s["ruin"]:
 			game.resources[d["produces"]] += int(d["rate"])
 		if d.has("turret") and not s["ruin"]:
-			_turret(s, d, delta)
+			_turret(i, s, d, delta)
 
-func _turret(s: Dictionary, d: Dictionary, delta: float) -> void:
+func _turret(idx: int, s: Dictionary, d: Dictionary, delta: float) -> void:
 	s["cd"] = float(s["cd"]) - delta
 	var head: Node3D = s["head"]
 	if head == null:

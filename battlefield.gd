@@ -162,6 +162,7 @@ func build(match_seed: int = -1) -> void:
 	_build_ground()
 	_build_settlements()
 	_build_trees_and_rocks()
+	_build_grass_tufts()
 	_build_grid()
 	_decal_parent = Node3D.new()
 	_decal_parent.name = "Decals"
@@ -483,6 +484,69 @@ func _build_settlements() -> void:
 	rubble_mmi.multimesh = rubble_mm
 	rubble_mmi.material_override = rubble_mat
 	add_child(rubble_mmi)
+
+# ------------------------------------------------------------ grass tufts ---
+
+var _grass_mm: MultiMesh
+
+func _build_grass_tufts() -> void:
+	var img := Image.create(32, 32, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	for blade in 5:
+		var bx := 3.0 + float(blade) * 6.0 + _hash2(blade * 13 + 17, 3) * 3.0
+		var lean := (_hash2(blade * 11 + 29, 5) - 0.5) * 10.0
+		var shade := 0.75 + _hash2(blade * 7 + 41, 7) * 0.5
+		for yy in range(31, 5, -1):
+			var t := float(31 - yy) / 26.0
+			var cx := bx + lean * t * t
+			var halfw := maxf(1.0, 2.0 * (1.0 - t))
+			var col := Color(0.24 * shade, 0.36 * shade, 0.14 * shade, 1.0)
+			col = col.lightened(0.25 * t)
+			for xx in range(int(cx - halfw), int(cx + halfw) + 1):
+				if xx >= 0 and xx < 32:
+					img.set_pixel(xx, yy, col)
+		for xx in range(int(bx - 1.0), int(bx + 2.0)):
+			if xx >= 0 and xx < 32:
+				img.set_pixel(xx, 31, Color(0.2, 0.3, 0.12, 1.0))
+	var tex := ImageTexture.create_from_image(img)
+	_grass_mm = MultiMesh.new()
+	_grass_mm.transform_format = MultiMesh.TRANSFORM_3D
+	var quad := QuadMesh.new()
+	quad.size = Vector2(2.6, 1.4)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_texture = tex
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	mat.alpha_scissor_threshold = 0.5
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.roughness = 1.0
+	quad.material = mat
+	_grass_mm.mesh = quad
+	var spots: Array[Transform3D] = []
+	var tries := 0
+	while spots.size() < 1600 and tries < 9000:
+		tries += 1
+		var x := _rng.randf_range(-950.0, 950.0)
+		var z := _rng.randf_range(-950.0, 950.0)
+		var rd := _road_dist(x, z)
+		var sm := _settle_flatten(x, z)
+		if rd < 30.0 or sm > 0.15:
+			continue
+		var slope := absf(terrain_height(x + 2.0, z) - terrain_height(x - 2.0, z)) \
+			+ absf(terrain_height(x, z + 2.0) - terrain_height(x, z - 2.0))
+		if slope > 1.4:
+			continue
+		var h := terrain_height(x, z)
+		var xf := Transform3D(Basis(Vector3.UP, _rng.randf_range(0.0, TAU)).scaled(Vector3.ONE * _rng.randf_range(0.7, 1.5)), Vector3(x, h, z))
+		spots.append(xf)
+	_grass_mm.instance_count = spots.size()
+	for i in spots.size():
+		_grass_mm.set_instance_transform(i, spots[i])
+	var gmi := MultiMeshInstance3D.new()
+	gmi.multimesh = _grass_mm
+	gmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(gmi)
 
 # ------------------------------------------------------- trees & obstacles ---
 
@@ -861,7 +925,7 @@ func spawn_point(team: int, index: int, total: int) -> Vector3:
 	var z_edge := 360.0 if team == 0 else -360.0
 	var col := index % 8
 	var row := index / 8
-	var x := -600.0 + col * 172.0 + float(row) * 55.0
+	var x := -420.0 + col * 120.0 + float(row) * 55.0
 	var z := z_edge - float(row) * 70.0 * (1.0 if team == 0 else -1.0)
 	x = clampf(x + float(index % 3) * 13.0 - 13.0, -bounds + 40.0, bounds - 40.0)
 	return Vector3(x, terrain_height(x, z), z)

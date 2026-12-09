@@ -58,6 +58,7 @@ var _burn_tick := 0.0
 var death_cause := ""
 var smoke_emitter: CPUParticles3D
 var fire_emitter: CPUParticles3D
+var dust_emitter: CPUParticles3D
 var _blob: MeshInstance3D
 var _lod_mode := 0
 
@@ -138,6 +139,10 @@ func setup(id: String, player: bool) -> void:
 	fire_emitter.position = Vector3(0, 1.9, -1.4)
 	fire_emitter.emitting = false
 	add_child(fire_emitter)
+	dust_emitter = Effects.make_dust()
+	dust_emitter.position = Vector3(0, 0.35, -0.45 * float(data["hull"]["length"]))
+	dust_emitter.emitting = false
+	add_child(dust_emitter)
 
 	_blob = Effects.make_blob_shadow(data["hull"]["width"] + 0.5, data["hull"]["length"] + 0.8)
 	add_child(_blob)
@@ -1060,10 +1065,15 @@ func _update_driving(dt: float, world: Node3D) -> void:
 	new_pos.y = ground_h
 	global_position = new_pos
 	if _lod_mode >= 1:
+		if dust_emitter != null and dust_emitter.emitting:
+			dust_emitter.emitting = false
+			return
 		return
 	var spin_l := vel_l if modules["track_l"]["hp"] > 0.0 else 0.0
 	var spin_r := vel_r if modules["track_r"]["hp"] > 0.0 else 0.0
 	model.spin_wheels(forward_speed, dt, spin_l, spin_r)
+	if dust_emitter != null:
+		dust_emitter.emitting = absf(forward_speed) > 2.2 and alive
 
 func _update_gun(dt: float) -> void:
 	var tm := traverse_mult() * up("traverse_mult")

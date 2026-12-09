@@ -657,6 +657,28 @@ func _draw_match_status(vp: Vector2) -> void:
 	root.draw_string(_font(17), Vector2(vp.x * 0.5 - 160, 26), top, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, COL_HUD)
 	var tick := "SPAWNS %d   LIVES %d" % [int(match_status.get("blue_tickets", 0)), 0]
 	root.draw_string(_font(13), Vector2(vp.x * 0.5 - 130, 46), tick, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_HUD_DIM)
+	var zones: Array = match_status.get("zones", [])
+	if zones.is_empty():
+		return
+	var zw := 34.0
+	var zx := vp.x * 0.5 - (zw * zones.size() + 8.0 * (zones.size() - 1)) * 0.5
+	for z in zones:
+		var owner: String = String(z.get("owner", ""))
+		var cap: float = float(z.get("cap", 0.0))
+		var col := Color(0.25, 0.28, 0.25, 0.85)
+		if owner == "blue":
+			col = Color(0.3, 0.6, 0.9, 0.9)
+		elif owner == "red":
+			col = Color(0.9, 0.35, 0.28, 0.9)
+		var r := Rect2(Vector2(zx, 56), Vector2(zw, 26))
+		root.draw_rect(r, col, true)
+		root.draw_rect(r, COL_HUD_DIM, false, 1.5)
+		root.draw_string(_font(15), r.position + Vector2(11, 19), String(z["letter"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1, 1, 1, 0.95))
+		if owner == "" and cap > 0.0:
+			root.draw_rect(Rect2(r.position + Vector2(0, 26), Vector2(zw * cap, 4)), Color(0.9, 0.85, 0.4, 0.9), true)
+		elif owner != "" and cap < 1.0:
+			root.draw_rect(Rect2(r.position + Vector2(0, 26), Vector2(zw * cap, 4)), Color(0.9, 0.85, 0.4, 0.6), true)
+		zx += zw + 8.0
 
 func _draw_minimap(vp: Vector2) -> void:
 	if game == null or game.match_dir == null or game.player == null:

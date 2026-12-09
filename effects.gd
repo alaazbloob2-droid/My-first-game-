@@ -29,6 +29,26 @@ static func make_smoke(scale_f: float) -> CPUParticles3D:
 	p.emission_sphere_radius = 0.8 * scale_f
 	return p
 
+static func make_dust() -> CPUParticles3D:
+	var p := CPUParticles3D.new()
+	p.amount = 12
+	p.lifetime = 1.8
+	p.preprocess = 0.0
+	var dust_mesh := BoxMesh.new()
+	dust_mesh.size = Vector3(0.55, 0.35, 0.55)
+	dust_mesh.material = _flat_mat(Color(0.52, 0.46, 0.34, 0.4))
+	p.mesh = dust_mesh
+	p.direction = Vector3(0, 1, 0)
+	p.spread = 24.0
+	p.gravity = Vector3(0, 0.9, 0)
+	p.initial_velocity_min = 0.6
+	p.initial_velocity_max = 1.6
+	p.scale_amount_min = 0.7
+	p.scale_amount_max = 2.0
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	p.emission_sphere_radius = 1.3
+	return p
+
 static func make_fire(scale_f: float) -> CPUParticles3D:
 	var p := CPUParticles3D.new()
 	p.amount = int(12 * scale_f)

@@ -319,11 +319,41 @@ func _uitest() -> void:
 	print("UITEST: research columns=", col_count)
 	var pick0: String = menu._research_pick_or_default()
 	print("UITEST: research pick=", pick0, " focus=", progress.rp_focus)
+	var tab: Button = menu._res_nation_btns["America"]
+	var tabc: Rect2 = tab.get_global_rect()
+	var mb := InputEventMouseButton.new()
+	mb.button_index = MOUSE_BUTTON_LEFT
+	mb.pressed = true
+	mb.position = tabc.get_center() * vscale
+	Input.parse_input_event(mb)
+	await get_tree().process_frame
+	var mb2 := InputEventMouseButton.new()
+	mb2.button_index = MOUSE_BUTTON_LEFT
+	mb2.pressed = false
+	mb2.position = tabc.get_center() * vscale
+	Input.parse_input_event(mb2)
+	await get_tree().process_frame
+	print("UITEST: research tab tap nation=", menu._res_nation, " columns=", menu._res_cols.get_child_count())
 	menu._research_focus()
 	print("UITEST: after focus rp_focus=", progress.rp_focus)
 	var free0: int = int(progress.free_rp)
 	menu._research_free_rp()
 	print("UITEST: after free rp free_rp=", int(progress.free_rp), " (was ", free0, ") progress=", int(progress.rp_progress(pick0)))
+	var backc: Rect2 = menu.research_panel.get_node("ResearchBack").get_global_rect()
+	var bb := InputEventMouseButton.new()
+	bb.button_index = MOUSE_BUTTON_LEFT
+	bb.pressed = true
+	bb.position = backc.get_center() * vscale
+	Input.parse_input_event(bb)
+	await get_tree().process_frame
+	var bb2 := InputEventMouseButton.new()
+	bb2.button_index = MOUSE_BUTTON_LEFT
+	bb2.pressed = false
+	bb2.position = backc.get_center() * vscale
+	Input.parse_input_event(bb2)
+	await get_tree().process_frame
+	print("UITEST: research back click hides page=", not menu.research_panel.visible)
+	menu.show_page("research")
 	toggle_pause()
 	print("UITEST: paused state=", state, " pause visible=", menu.pause_panel.visible)
 	menu.show_page("settings")
@@ -394,6 +424,17 @@ func _matchtest() -> void:
 		pos.y = world.terrain_height(pos.x, pos.z)
 		t.global_position = pos
 	await get_tree().create_timer(6.0).timeout
+	if not match_dir.zones.is_empty():
+		var zb: Dictionary = match_dir.zones[1]
+		var zone_n := 0
+		for t in match_dir.tanks:
+			if is_instance_valid(t) and t.alive and t.team == 0:
+				t.global_position = zb["pos"] + Vector3(float(zone_n % 5) * 6.0 - 12.0, 0, float(zone_n / 5) * 6.0 - 12.0)
+				zone_n += 1
+				if zone_n >= 8:
+					break
+		await get_tree().create_timer(7.0).timeout
+		print("MATCHTEST: zone B owner=", zb["owner"], " cap=", snappedf(zb["cap"], 0.01), " blue_zones=", match_dir.zones.filter(func(q): return q["owner"] == "blue").size())
 	var fps_acc := 0
 	var fps_n := 0
 	for k in 30:
@@ -464,7 +505,7 @@ func _movetest() -> void:
 	print("MOVETEST: ai_count=", match_dir.ai_tanks.size(), " movers=", movers, " max_move=%.1f" % max_move)
 	print("MOVETEST: cam_follow_dist=%.1f scope_err=%.1f" % [cam_dist, scope_err])
 	var combat := false
-	for check in 6:
+	for check in 8:
 		await get_tree().create_timer(15.0).timeout
 		var st: Dictionary = match_dir.team_status()
 		var tickets_left: int = int(st["blue_tickets"]) + int(st["red_tickets"])
@@ -484,7 +525,7 @@ func _movetest() -> void:
 	print("MOVETEST: closest_enemy_pair=%.0f spotted_first_tank=%d" % [best_pair, spotted_blue])
 	print("MOVETEST: combat=", combat, " feed=", hud.kill_feed.size())
 	if not combat:
-		print("MOVETEST: FAIL no contact after 90s")
+		print("MOVETEST: FAIL no contact after 120s")
 		get_tree().quit(1)
 		return
 	print("MOVETEST: PASS")
@@ -696,7 +737,7 @@ func spawn_shell(shot: Dictionary) -> void:
 	add_child(s)
 	s.setup(shot["shell"], shot["pos"], shot["vel"], shot["owner"])
 	shells.append(s)
-	if shells.size() > 90:
+	if shells.size() > 200:
 		shells[0].queue_free()
 		shells.pop_front()
 

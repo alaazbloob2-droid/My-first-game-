@@ -77,12 +77,102 @@ func begin(player_tank_id: String, p_team_size := 16) -> void:
 	_player_perf = {"kills": 0, "assists": 0, "damage": 0.0, "spots": 0, "deaths": 0}
 	_player_spotted_ids.clear()
 	started_at = Time.get_ticks_msec()
+	_setup_zones()
 	spawn_player(player_tank_id)
 	for i in team_size - 1:
 		_spawn_queue.append({"team": 0, "index": i + 1})
 	for i in team_size:
 		_spawn_queue.append({"team": 1, "index": i})
 	_spot_timer = SPOT_INTERVAL
+
+# ------------------------------------------------------------ cap zones -----
+
+const ZONE_RADIUS := 75.0
+
+var zones: Array = []
+var _zone_timer := 0.0
+var _bleed := {"blue": 0.0, "red": 0.0}
+
+func _setup_zones() -> void:
+	zones.clear()
+	_bleed = {"blue": 0.0, "red": 0.0}
+	_zone_timer = 0.0
+	var defs := [
+		{"letter": "A", "x": -260.0, "z": -160.0},
+		{"letter": "B", "x": 0.0, "z": 0.0},
+		{"letter": "C", "x": 260.0, "z": 160.0},
+	]
+	for d in defs:
+		var h: float = world.terrain_height(d["x"], d["z"])
+		zones.append({
+			"letter": d["letter"],
+			"pos": Vector3(d["x"], h + 0.5, d["z"]),
+			"owner": "",
+			"cap": 0.0,
+		})
+
+func zone_at(pos: Vector3) -> Dictionary:
+	for z in zones:
+		var dxz := Vector2(pos.x - z["pos"].x, pos.z - z["pos"].z)
+		if dxz.length() <= ZONE_RADIUS:
+			return z
+	return {}
+
+func _update_zones(dt: float) -> void:
+	if battle_mode != "Domination" or zones.is_empty():
+		return
+	_zone_timer -= dt
+	if _zone_timer > 0.0:
+		return
+	_zone_timer = 0.5
+	for z in zones:
+		var blue_n := 0
+		var red_n := 0
+		for t in tanks:
+			if is_instance_valid(t) and t.alive:
+				var dxz := Vector2(t.global_position.x - z["pos"].x, t.global_position.z - z["pos"].z)
+				if dxz.length() <= ZONE_RADIUS:
+					if t.team == 0:
+						blue_n += 1
+					else:
+						red_n += 1
+		var dir := 0
+		if blue_n > 0 and red_n == 0:
+			dir = 1
+		elif red_n > 0 and blue_n == 0:
+			dir = -1
+		if dir != 0:
+			var rate: float = minf(0.10 + 0.04 * float(blue_n + red_n), 0.28)
+			var mine := "blue" if dir > 0 else "red"
+			var foe := "red" if dir > 0 else "blue"
+			if z["owner"] == foe:
+				z["cap"] = maxf(0.0, float(z["cap"]) - rate)
+				if z["cap"] <= 0.0:
+					z["owner"] = ""
+			elif z["owner"] == "":
+				z["cap"] = minf(1.0, float(z["cap"]) + rate)
+				if z["cap"] >= 1.0:
+					z["owner"] = mine
+					kill_added.emit("ZONE %s CAPTURED" % String(z["letter"]), Color(0.85, 0.72, 0.38))
+			else:
+				z["cap"] = 1.0
+	var blue_zones := 0
+	var red_zones := 0
+	for z in zones:
+		if z["owner"] == "blue":
+			blue_zones += 1
+		elif z["owner"] == "red":
+			red_zones += 1
+	_bleed["red"] = 0.0 if blue_zones < 2 else _bleed["red"] + 0.05 * float(blue_zones)
+	_bleed["blue"] = 0.0 if red_zones < 2 else _bleed["blue"] + 0.05 * float(red_zones)
+	if _bleed["red"] >= 1.0:
+		_bleed["red"] = 0.0
+		tickets["red"] = maxi(0, tickets["red"] - 1)
+	if _bleed["blue"] >= 1.0:
+		_bleed["blue"] = 0.0
+		tickets["blue"] = maxi(0, tickets["blue"] - 1)
+	if tickets["red"] <= 0 or tickets["blue"] <= 0:
+		_finish()
 
 func clear_all() -> void:
 	for t in tanks:
@@ -211,6 +301,7 @@ func update(dt: float) -> void:
 		_update_player_focus()
 	_process_respawns(dt)
 	_update_lod()
+	_update_zones(dt)
 	if match_time <= 0.0:
 		_finish()
 
@@ -457,6 +548,23 @@ func arty_high_arc(tank: Tank) -> bool:
 	return tank.tank_id in ["m109a3", "rusart"]
 
 func objective_for(tank: Tank) -> Vector3:
+	if battle_mode == "Domination" and not zones.is_empty():
+		var mine := "blue" if tank.team == 0 else "red"
+		var center: Dictionary = zones[1]
+		if String(center["owner"]) != mine:
+			return center["pos"]
+		var foe := "red" if tank.team == 0 else "blue"
+		var best: Vector3 = center["pos"]
+		var best_d := INF
+		for z in zones:
+			if z == center:
+				continue
+			if String(z["owner"]) != mine:
+				var d := tank.global_position.distance_to(z["pos"])
+				if d < best_d:
+					best_d = d
+					best = z["pos"]
+		return best
 	return world.settlements[0]["pos"]
 
 func player_repair_bill() -> int:
@@ -492,6 +600,7 @@ func team_status() -> Dictionary:
 		"blue_tickets": tickets["blue"], "red_tickets": tickets["red"],
 		"score_blue": scores["blue"], "score_red": scores["red"],
 		"time": maxf(0.0, match_time),
+		"zones": zones,
 	}
 
 func _finish() -> void:

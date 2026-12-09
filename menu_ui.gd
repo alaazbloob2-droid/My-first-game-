@@ -446,6 +446,7 @@ func _build_research(root: Control) -> void:
 	_res_silver = _label(root, "", Vector2(820, 22), 15, COL_GOLD)
 	_res_freerp = _label(root, "", Vector2(980, 22), 15, Color(0.4, 0.75, 0.95))
 	var back := _button(root, "BACK", Vector2(1136, 12), Vector2(120, 40), 15)
+	back.name = "ResearchBack"
 	back.pressed.connect(func(): show_page("garage"))
 	var nx := 24.0
 	for nation in GameData.TREES:
@@ -458,6 +459,7 @@ func _build_research(root: Control) -> void:
 	_res_cols = Control.new()
 	_res_cols.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_res_cols.position = Vector2.ZERO
+	_res_cols.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_res_cols)
 	var bar := _panel(root, Rect2(Vector2(16, 606), Vector2(1248, 100)))
 	_res_name = _label(bar, "", Vector2(20, 10), 19, COL_TXT)

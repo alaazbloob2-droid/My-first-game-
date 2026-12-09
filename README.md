@@ -37,6 +37,18 @@ You are the last officer of **Outpost Hill** — an American base on a hill abov
 
 Toggle PHONE ↔ PC any time in **Settings** (works with finger or mouse).
 
+## Playing on your phone (Helio G37 and friends) 📱
+
+The Godot **editor does not run on phones** — build on a PC once, then play the APK on the phone:
+
+1. On the PC: open the project (see launchers above), then **Editor → Manage Export Templates → Download and Install** (~1 GB, one time).
+2. Install **Java JDK 17** and the **Android SDK** ( easiest: install Android Studio once, open it, let it install the default SDK; you don't need to use it after).
+3. In Godot: **Editor → Editor Settings → Export → Android** → set the SDK path, then click **Create debug keystore** if asked.
+4. **Project → Export… → Android** (preset included in this repo) → **Export Project** → `builds/FRONTLINES.apk`.
+5. Copy the APK to the phone, open it, allow "install unknown apps". Play. 🎖️
+
+The game is designed FOR that phone: 1 m grid, fog-culled world, tiered 650-enemy simulation, touch controls with the PHONE/PC toggle in Settings.
+
 ## The loop
 
 1. **Build** — press B, pick from 20 blueprints (walls, gates, sandbags, wire, mines, tank traps, MG nests, sniper towers, AT cannons, AA guns, artillery pits, towers, bunkers, repair station, scrap yard, fuel refinery, ammo press, barracks, generator, med tent). 1 m snap grid, ghost preview, rotate with R.

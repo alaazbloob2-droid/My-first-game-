@@ -399,7 +399,90 @@ func _ground_color(x: float, z: float, h: float, slope_x: float, slope_z: float,
 
 # ------------------------------------------------------------- settlements ---
 
+const BUILDING_SCENES := [
+	"res://assets/buildings/building-small-a.glb",
+	"res://assets/buildings/building-small-b.glb",
+	"res://assets/buildings/building-small-c.glb",
+	"res://assets/buildings/building-small-d.glb",
+	"res://assets/buildings/building-garage.glb",
+]
+
+func _building_scenes() -> Array:
+	var out: Array = []
+	for path in BUILDING_SCENES:
+		if ResourceLoader.exists(path):
+			out.append(load(path))
+	return out
+
+func _building_aabb(node: Node) -> AABB:
+	var acc := AABB()
+	var first := true
+	var stack: Array = [node]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n is MeshInstance3D:
+			var mi := n as MeshInstance3D
+			var xf: Transform3D = mi.global_transform * node.global_transform.affine_inverse()
+			var ab: AABB = xf * mi.get_aabb()
+			if first:
+				acc = ab
+				first = false
+			else:
+				acc = acc.merge(ab)
+		for c in n.get_children():
+			stack.append(c)
+	return acc
+
 func _build_settlements() -> void:
+	for s in SETTLEMENTS:
+		settlements.append({
+			"name": s["name"],
+			"pos": Vector3(s["pos"].x, terrain_height(s["pos"].x, s["pos"].y), s["pos"].y),
+			"radius": s["radius"],
+		})
+
+	var scenes := _building_scenes()
+	if scenes.is_empty():
+		_build_settlement_boxes()
+		return
+	var tree_scene: PackedScene = load("res://assets/buildings/grass-trees.glb") if ResourceLoader.exists("res://assets/buildings/grass-trees.glb") else null
+	for s in SETTLEMENTS:
+		var c: Vector2 = s["pos"]
+		var rad: float = s["radius"]
+		var n := int(s["houses"])
+		for i in n:
+			var ang := TAU * i / n + _rng.randf_range(-0.2, 0.2)
+			var dist := _rng.randf_range(rad * 0.15, rad * 0.8)
+			var hx := c.x + cos(ang) * dist
+			var hz := c.y + sin(ang) * dist
+			var hy := terrain_height(hx, hz)
+			var rot := _rng.randf_range(0.0, TAU)
+			var scene: PackedScene = scenes[_rng.randi() % scenes.size()]
+			var inst: Node3D = scene.instantiate()
+			inst.position = Vector3(hx, hy, hz)
+			inst.rotation.y = rot
+			add_child(inst)
+			var ab := _building_aabb(inst)
+			var hsize := ab.size
+			var ht: float = maxf(6.0, hsize.y)
+			var rad_xz: float = maxf(hsize.x, hsize.z) * 0.5 + 1.5
+			var half := Vector3(rad_xz, ht * 0.5 + ab.position.y, rad_xz)
+			var base_y := hy
+			houses.append({"pos": Vector3(hx, base_y, hz), "aabb": AABB(Vector3(hx, base_y, hz) - half, half * 2.0)})
+		if tree_scene != null:
+			for k in 3:
+				var ang := _rng.randf_range(0.0, TAU)
+				var dist := _rng.randf_range(rad * 0.5, rad * 1.1)
+				var tx := c.x + cos(ang) * dist
+				var tz := c.y + sin(ang) * dist
+				var ty := terrain_height(tx, tz)
+				var tinst: Node3D = tree_scene.instantiate()
+				tinst.position = Vector3(tx, ty, tz)
+				tinst.rotation.y = _rng.randf_range(0.0, TAU)
+				tinst.scale = Vector3.ONE * _rng.randf_range(1.0, 1.6)
+				add_child(tinst)
+
+func _build_settlement_boxes() -> void:
 	var wall_mat := StandardMaterial3D.new()
 	wall_mat.albedo_color = Color(0.62, 0.57, 0.48)
 	wall_mat.roughness = 0.92
@@ -413,13 +496,6 @@ func _build_settlements() -> void:
 	var roof_mm := MultiMesh.new()
 	roof_mm.transform_format = MultiMesh.TRANSFORM_3D
 	roof_mm.mesh = BoxMesh.new()
-
-	for s in SETTLEMENTS:
-		settlements.append({
-			"name": s["name"],
-			"pos": Vector3(s["pos"].x, terrain_height(s["pos"].x, s["pos"].y), s["pos"].y),
-			"radius": s["radius"],
-		})
 
 	var wall_list: Array[Transform3D] = []
 	var roof_list: Array[Transform3D] = []

@@ -105,24 +105,58 @@ func _label(parent: Control, text: String, pos: Vector2, size: int, color: Color
 	parent.add_child(l)
 	return l
 
+static var _ui_btn_tex: Texture2D
+static var _ui_btn_down_tex: Texture2D
+static var _ui_btn_accent_tex: Texture2D
+static var _ui_btn_accent_down_tex: Texture2D
+static var _ui_panel_tex: Texture2D
+
+func _tex_button_style(tex: Texture2D) -> StyleBoxTexture:
+	var sb := StyleBoxTexture.new()
+	sb.texture = tex
+	sb.texture_margin_left = 8.0
+	sb.texture_margin_right = 8.0
+	sb.texture_margin_top = 8.0
+	sb.texture_margin_bottom = 8.0
+	sb.content_margin_left = 10.0
+	sb.content_margin_right = 10.0
+	sb.content_margin_top = 6.0
+	sb.content_margin_bottom = 6.0
+	return sb
+
 func _button(parent: Control, text: String, pos: Vector2, size: Vector2, font_size: int, accent := false) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.position = pos
 	b.size = size
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.16, 0.2, 0.15, 0.95) if not accent else Color(0.55, 0.42, 0.16, 0.95)
-	sb.border_color = COL_LINE if not accent else COL_GOLD
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(10)
-	b.add_theme_stylebox_override("normal", sb)
-	var sbp := sb.duplicate()
-	sbp.bg_color = sb.bg_color.lightened(0.15)
-	b.add_theme_stylebox_override("pressed", sbp)
-	b.add_theme_stylebox_override("hover", sb)
+	if _ui_btn_tex == null:
+		_ui_btn_tex = load("res://assets/ui/grey_button00.png")
+		_ui_btn_down_tex = load("res://assets/ui/grey_button01.png")
+		_ui_btn_accent_tex = load("res://assets/ui/blue_button00.png")
+		_ui_btn_accent_down_tex = load("res://assets/ui/blue_button01.png")
+		_ui_panel_tex = load("res://assets/ui/grey_panel.png")
+	if _ui_btn_tex != null:
+		var tex: Texture2D = _ui_btn_accent_tex if accent else _ui_btn_tex
+		var tex_down: Texture2D = _ui_btn_accent_down_tex if accent else _ui_btn_down_tex
+		b.add_theme_stylebox_override("normal", _tex_button_style(tex))
+		b.add_theme_stylebox_override("hover", _tex_button_style(tex))
+		b.add_theme_stylebox_override("pressed", _tex_button_style(tex_down))
+		b.add_theme_stylebox_override("disabled", _tex_button_style(tex))
+	else:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.16, 0.2, 0.15, 0.95) if not accent else Color(0.55, 0.42, 0.16, 0.95)
+		sb.border_color = COL_LINE if not accent else COL_GOLD
+		sb.set_border_width_all(2)
+		sb.set_corner_radius_all(10)
+		b.add_theme_stylebox_override("normal", sb)
+		var sbp := sb.duplicate()
+		sbp.bg_color = sb.bg_color.lightened(0.15)
+		b.add_theme_stylebox_override("pressed", sbp)
+		b.add_theme_stylebox_override("hover", sb)
 	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-	b.add_theme_color_override("font_color", COL_TXT if not accent else Color(1, 0.97, 0.9))
+	b.add_theme_color_override("font_color", Color(1, 0.97, 0.9) if accent else COL_TXT)
 	b.add_theme_font_size_override("font_size", font_size)
+	b.pressed.connect(func(): game.audio.play_ui("ui_click", -6.0))
 	parent.add_child(b)
 	return b
 
@@ -130,12 +164,24 @@ func _panel(parent: Control, rect: Rect2) -> Panel:
 	var p := Panel.new()
 	p.position = rect.position
 	p.size = rect.size
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = COL_BG
-	sb.border_color = COL_LINE
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(12)
-	p.add_theme_stylebox_override("panel", sb)
+	if _ui_panel_tex == null:
+		_ui_panel_tex = load("res://assets/ui/grey_panel.png")
+	if _ui_panel_tex != null:
+		var sb := StyleBoxTexture.new()
+		sb.texture = _ui_panel_tex
+		sb.texture_margin_left = 12.0
+		sb.texture_margin_right = 12.0
+		sb.texture_margin_top = 12.0
+		sb.texture_margin_bottom = 12.0
+		sb.modulate_color = Color(0.62, 0.68, 0.62)
+		p.add_theme_stylebox_override("panel", sb)
+	else:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = COL_BG
+		sb.border_color = COL_LINE
+		sb.set_border_width_all(2)
+		sb.set_corner_radius_all(12)
+		p.add_theme_stylebox_override("panel", sb)
 	parent.add_child(p)
 	return p
 
@@ -280,12 +326,16 @@ func _action_pressed() -> void:
 		if id != p.selected:
 			p.select_tank(id)
 			tank_selected.emit(id)
+			game.audio.play_ui("ui_confirm", -4.0)
 		else:
 			_modules_panel.visible = true
 			_fill_modules(id)
 	elif p.is_researched(id):
 		if p.buy_tank(id):
-			refresh_garage()
+			game.audio.play_ui("ui_confirm", -4.0)
+		else:
+			game.audio.play_ui("ui_error", -4.0)
+		refresh_garage()
 	else:
 		p.set_rp_focus(id)
 		refresh_garage()
@@ -581,6 +631,7 @@ func _research_focus() -> void:
 	if tid == "" or not _research_ready(tid) or p.is_researched(tid):
 		return
 	p.set_rp_focus(tid)
+	game.audio.play_ui("ui_confirm", -6.0)
 	refresh_research()
 	refresh_garage()
 
@@ -592,8 +643,12 @@ func _research_buy() -> void:
 	if p.is_owned(tid):
 		p.select_tank(tid)
 		tank_selected.emit(tid)
+		game.audio.play_ui("ui_confirm", -4.0)
 	elif p.is_researched(tid):
-		p.buy_tank(tid)
+		if p.buy_tank(tid):
+			game.audio.play_ui("ui_confirm", -4.0)
+		else:
+			game.audio.play_ui("ui_error", -4.0)
 	refresh_research()
 	refresh_garage()
 

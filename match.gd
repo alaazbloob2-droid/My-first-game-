@@ -426,6 +426,8 @@ func track_hit(shooter: Tank, victim: Tank, report: Dictionary) -> void:
 func _on_tank_killed(kill_info: Dictionary, victim: Tank) -> void:
 	if not match_active:
 		return
+	if main != null and is_instance_valid(main) and "audio" in main:
+		main.audio.play("destroy", victim.global_position, 3.0, randf_range(0.85, 1.05))
 	var killer: Tank = null
 	var ki: Dictionary = kill_info.get("info", {})
 	if ki.has("tank") and is_instance_valid(ki["tank"]):

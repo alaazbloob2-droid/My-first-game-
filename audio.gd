@@ -30,6 +30,12 @@ func _ready() -> void:
 					w.loop_mode = AudioStreamWAV.LOOP_FORWARD
 					w.loop_end = w.data.size() / 2
 			sounds[key] = s
+	_load_ogg_variants("clank", "res://assets/sfx/hit/impact_%d.ogg", 5)
+	_load_ogg_variants("ricochet", "res://assets/sfx/ricochet/ric_%d.ogg", 3)
+	_load_ogg_variants("ui_click", "res://assets/sfx/ui/click.ogg", 1)
+	_load_ogg_variants("destroy", "res://assets/sfx/boom/destroy.ogg", 1)
+	_load_ogg_variants("ui_confirm", "res://assets/sfx/ui/confirm.ogg", 1)
+	_load_ogg_variants("ui_error", "res://assets/sfx/ui/error.ogg", 1)
 	for i in POOL_SIZE:
 		var p := AudioStreamPlayer3D.new()
 		p.max_distance = 320.0
@@ -81,19 +87,41 @@ func apply_volumes(music: float, sfx: float) -> void:
 	AudioServer.set_bus_volume_db(mb, linear_to_db(maxf(0.001, music)))
 	AudioServer.set_bus_volume_db(sb, linear_to_db(maxf(0.001, sfx)))
 
+func _load_ogg_variants(key: String, pattern: String, count: int) -> void:
+	var streams: Array = []
+	for i in count:
+		var path: String = pattern % i if count > 1 else pattern
+		if ResourceLoader.exists(path):
+			streams.append(load(path))
+	if not streams.is_empty():
+		sounds[key] = streams if streams.size() > 1 else streams[0]
+
+func _pick_stream(key: String) -> AudioStream:
+	var v = sounds.get(key)
+	if v is Array:
+		return v[randi() % v.size()]
+	return v as AudioStream
+
 func play(key: String, pos: Vector3, vol_db := 0.0, pitch := 1.0) -> void:
 	if not enabled or not sounds.has(key):
 		return
+	var jitter := 1.0
+	if key in ["clank", "ricochet", "destroy"]:
+		jitter = randf_range(0.9, 1.12)
+	pitch *= jitter
+	var stream := _pick_stream(key)
+	if stream == null:
+		return
 	for p in _sfx_pool:
 		if not p.playing:
-			p.stream = sounds[key]
+			p.stream = stream
 			p.volume_db = vol_db
 			p.pitch_scale = pitch
 			p.global_position = pos
 			p.play()
 			return
 	var p0: AudioStreamPlayer3D = _sfx_pool[0]
-	p0.stream = sounds[key]
+	p0.stream = stream
 	p0.volume_db = vol_db
 	p0.pitch_scale = pitch
 	p0.global_position = pos
@@ -102,9 +130,12 @@ func play(key: String, pos: Vector3, vol_db := 0.0, pitch := 1.0) -> void:
 func play_ui(key: String, vol_db := 0.0) -> void:
 	if not enabled or not sounds.has(key):
 		return
+	var stream := _pick_stream(key)
+	if stream == null:
+		return
 	for u in _ui_pool:
 		if not u.playing:
-			u.stream = sounds[key]
+			u.stream = stream
 			u.volume_db = vol_db
 			u.play()
 			return

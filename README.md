@@ -6,11 +6,9 @@ You are the last officer of **Outpost Hill** — an American base on a hill abov
 
 ## How to run
 
-1. Install **Godot 4.3 stable** (standard build, no .NET needed) from [godotengine.org/download](https://godotengine.org/download) — official versions are 4.3 / 4.4 / 4.5; anything else is a fork or beta.
-2. **Old GPU? (Intel HD 4000 and friends)** — Godot's project manager starts with Vulkan, which your GPU does not support (grey screen / nothing loads). Launch with OpenGL instead:
-   - **Windows:** double-click `OPEN_PROJECT_WINDOWS.bat` (edit `GODOT_EXE` inside to your Godot filename)
-   - **Linux:** `./OPEN_PROJECT_LINUX.sh` (or `GODOT_EXE=/path/to/godot ./OPEN_PROJECT_LINUX.sh`)
-   - Or manually: run Godot with the flag `--rendering-driver opengl3` and open the project.
+1. Install any official Godot 4.x from [godotengine.org/download](https://godotengine.org/download) — tested target 4.3+, current stable 4.7.x works (standard build, no .NET needed).
+2. **Old GPU? (Intel HD 4000 and friends)** — Godot tries Vulkan first, which your GPU does not support (grey screen / nothing loads). Launch with OpenGL instead:
+   - **Windows:** double-click `OPEN_PROJECT_WINDOWS.bat` (auto-detects any Godot exe in the same folder and writes `godot_log.txt`)
 3. First import of ~150 MB of vehicle models takes **5–15 minutes on old hardware** — watch the Output panel; deleting the `.godot` cache folder fixes a stuck import.
 4. Press **F5** (Play). That's it.
 

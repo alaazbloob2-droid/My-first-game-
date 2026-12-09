@@ -17,9 +17,11 @@ jobs:
           java-version: "17"
 
       - name: Install Android build tools
-        run: yes | sdkmanager --licenses > /dev/null 2>&1 || true
-        shell: bash
-      - run: sdkmanager --install "build-tools;34.0.0" "platforms;android-34" > /dev/null
+        run: |
+          SDKM=$(ls $ANDROID_HOME/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1)
+          echo "sdkmanager: $SDKM"
+          yes | "$SDKM" --licenses > /dev/null 2>&1 || true
+          "$SDKM" --install "build-tools;34.0.0" "platforms;android-34" > /dev/null
         shell: bash
 
       - name: Download Godot 4.7.2 and export templates

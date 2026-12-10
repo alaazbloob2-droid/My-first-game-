@@ -248,12 +248,14 @@ func build_starting_base() -> void:
 		if can_place("wall_ruin", cell, rot):
 			_spawn("wall_ruin", cell, rot, randf_range(120.0, 450.0), true)
 	var fixed := [
-		["radio_station", Vector2i(-14, -6), 0],
-		["office", Vector2i(2, -10), 0],
-		["shop", Vector2i(-6, 4), 0],
-		["barracks", Vector2i(12, 2), 0],
-		["med_tent", Vector2i(18, -8), 0],
-		["generator", Vector2i(-18, 4), 0],
+		["radio_station", Vector2i(-9, -3), 0],
+		["office", Vector2i(7, -3), 0],
+		["shop", Vector2i(-9, 7), 0],
+		["barracks", Vector2i(7, 7), 0],
+		["med_tent", Vector2i(0, 12), 0],
+		["generator", Vector2i(0, -10), 0],
+		["sandbags", Vector2i(-4, 2), 0],
+		["sandbags", Vector2i(3, 2), 0],
 		["wall_ruin", Vector2i(-2, 20), 0],
 		["wall_ruin", Vector2i(0, 20), 0],
 		["wall_ruin", Vector2i(2, 20), 0],

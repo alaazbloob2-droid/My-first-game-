@@ -18,8 +18,8 @@ var sim_timer := 0.0
 var dog: Node3D = null
 var dog_bark_cd := 0.0
 
-const SPAWN_R_MIN := 170.0
-const SPAWN_R_MAX := 230.0
+const SPAWN_R_MIN := 130.0
+const SPAWN_R_MAX := 170.0
 
 func setup(g: Node) -> void:
 	game = g
@@ -173,7 +173,7 @@ func tick_enemies(delta: float) -> void:
 		if not e.get("alive", false):
 			continue
 		var dist: float = (e["pos"] - pp).length()
-		var want_active: bool = dist < 110.0 and act_budget > 0 and not e.get("crowd", false)
+		var want_active: bool = dist < 145.0 and act_budget > 0 and not e.get("crowd", false)
 		if want_active and not e["active"]:
 			act_budget -= 1
 			_activate(e)
@@ -416,7 +416,7 @@ func _update_crowd() -> void:
 	for e in enemies:
 		if not e.get("alive", false) or e["active"]:
 			continue
-		if (e["pos"] - game.player.position).length() > 200.0:
+		if (e["pos"] - game.player.position).length() > 250.0:
 			continue
 		if idx >= mm.instance_count:
 			break

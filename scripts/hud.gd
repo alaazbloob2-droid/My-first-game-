@@ -158,7 +158,14 @@ func _build_hotbar(root: Control) -> void:
 		var sb := _style(Color(0.05, 0.06, 0.07, 0.72))
 		_slot_styles.append(sb)
 		p.add_theme_stylebox_override("panel", sb)
-		p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		p.mouse_filter = Control.MOUSE_FILTER_STOP
+		var sel: int = i
+		p.gui_input.connect(func(ev: InputEvent):
+			if (ev is InputEventScreenTouch and ev.pressed) or (ev is InputEventMouseButton and ev.pressed):
+				game.hot_sel = sel
+				refresh_hotbar()
+				game.player.refresh_gun_model()
+				game.player.aiming = false)
 		var v := VBoxContainer.new()
 		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		v.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -519,6 +526,10 @@ func refresh_office() -> void:
 		_label(office_list, "Research complete: all tier-3 defenses unlocked.", 16, Color(0.6, 1, 0.6))
 
 # ==================== TOUCH CONTROLS ====================
+var combat_btns: Array = []
+var build_btns: Array = []
+var joy_finger := -1
+
 func _build_touch(root: Control) -> void:
 	touch_root = Control.new()
 	touch_root.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -527,13 +538,13 @@ func _build_touch(root: Control) -> void:
 	joy_zone = Control.new()
 	joy_zone.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	joy_zone.offset_left = 20
-	joy_zone.offset_top = -260
-	joy_zone.offset_right = 280
+	joy_zone.offset_top = -300
+	joy_zone.offset_right = 300
 	joy_zone.offset_bottom = -20
-	joy_zone.mouse_filter = Control.MOUSE_FILTER_STOP
+	joy_zone.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	touch_root.add_child(joy_zone)
 	var joy_bg := PanelContainer.new()
-	joy_bg.custom_minimum_size = Vector2(180, 180)
+	joy_bg.custom_minimum_size = Vector2(190, 190)
 	joy_bg.modulate = Color(1, 1, 1, 0.35)
 	joy_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	joy_bg.set_anchors_preset(Control.PRESET_CENTER)
@@ -541,22 +552,30 @@ func _build_touch(root: Control) -> void:
 	joy_bg.grow_vertical = Control.GROW_DIRECTION_BOTH
 	joy_zone.add_child(joy_bg)
 	joy_knob = PanelContainer.new()
-	joy_knob.custom_minimum_size = Vector2(70, 70)
+	joy_knob.custom_minimum_size = Vector2(76, 76)
 	joy_knob.modulate = Color(1, 1, 1, 0.5)
 	joy_knob.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	joy_knob.set_anchors_preset(Control.PRESET_CENTER)
 	joy_knob.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	joy_knob.grow_vertical = Control.GROW_DIRECTION_BOTH
 	joy_zone.add_child(joy_knob)
-	joy_zone.gui_input.connect(_joy_input)
-	var acts := [
-		["FIRE", "fire", Vector2(-190, -170)], ["ADS", "aim", Vector2(-90, -120)],
-		["JUMP", "jump", Vector2(-190, -70)], ["RLD", "reload", Vector2(-90, -230)],
-		["USE", "interact", Vector2(-290, -120)], ["BLD", "build_mode", Vector2(-290, -230)],
-		["BAG", "inventory", Vector2(-390, -170)], ["II", "hot_next", Vector2(-390, -70)],
+	combat_btns = [
+		_mk_touch_btn("FIRE", "fire", Vector2(-170, -190), Vector2(124, 124)),
+		_mk_touch_btn("ADS", "aim", Vector2(-70, -300), Vector2(84, 84)),
+		_mk_touch_btn("JUMP", "jump", Vector2(-290, -80), Vector2(84, 84)),
+		_mk_touch_btn("RLD", "reload", Vector2(-300, -200), Vector2(84, 84)),
+		_mk_touch_btn("USE", "interact", Vector2(-410, -120), Vector2(84, 84)),
+		_mk_touch_btn("BLD", "build_mode", Vector2(-410, -250), Vector2(84, 84)),
+		_mk_touch_btn("BAG", "inventory", Vector2(-70, -410), Vector2(70, 70)),
 	]
-	for a in acts:
-		_touch_btn(String(a[0]), String(a[1]), Vector2(a[2]))
+	build_btns = [
+		_mk_touch_btn("PLACE", "fire", Vector2(-170, -190), Vector2(124, 124)),
+		_mk_touch_btn("TYPE", "aim", Vector2(-70, -300), Vector2(84, 84)),
+		_mk_touch_btn("ROT", "reload", Vector2(-300, -200), Vector2(84, 84)),
+		_mk_touch_btn("EXIT", "build_mode", Vector2(-410, -250), Vector2(84, 84)),
+	]
+	for b in build_btns:
+		b["node"].visible = false
 	var pause_btn := _btn(touch_root, "II", func(): game.toggle_pause())
 	pause_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	pause_btn.offset_left = -70
@@ -564,41 +583,89 @@ func _build_touch(root: Control) -> void:
 	pause_btn.offset_top = 10
 	pause_btn.offset_bottom = 60
 
-func _touch_btn(txt: String, action: String, pos: Vector2) -> void:
-	var b := Button.new()
-	b.text = txt
-	b.custom_minimum_size = Vector2(84, 84)
-	b.add_theme_font_size_override("font_size", 18)
-	b.add_theme_stylebox_override("normal", _style(Color(0.1, 0.12, 0.14, 0.55)))
-	b.add_theme_stylebox_override("pressed", _style(Color(0.3, 0.5, 0.55, 0.8)))
-	b.anchor_left = 1.0
-	b.anchor_right = 1.0
-	b.anchor_top = 1.0
-	b.anchor_bottom = 1.0
-	b.position = pos
-	b.mouse_filter = Control.MOUSE_FILTER_STOP
-	b.button_down.connect(func(): game.player.touch_press(action, true))
-	b.button_up.connect(func(): game.player.touch_press(action, false))
-	touch_root.add_child(b)
+func set_build_ui(on: bool) -> void:
+	for b in combat_btns:
+		b["node"].visible = not on
+	for b in build_btns:
+		b["node"].visible = on
 
-func _joy_input(ev: InputEvent) -> void:
-	if ev is InputEventScreenTouch or ev is InputEventMouseButton:
-		var pressed: bool = ev.pressed if ev is InputEventScreenTouch else (ev as InputEventMouseButton).pressed
-		if pressed:
-			_joy_update(ev.position if ev is InputEventScreenTouch else (ev as InputEventMouseButton).position)
+func _mk_touch_btn(txt: String, action: String, pos: Vector2, sz: Vector2) -> Dictionary:
+	var p := PanelContainer.new()
+	p.custom_minimum_size = sz
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var normal := _style(Color(0.08, 0.1, 0.12, 0.5))
+	p.add_theme_stylebox_override("panel", normal)
+	var l := _label(p, txt, 20 if sz.x > 100 else 16, Color(1, 1, 1, 0.9))
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.anchor_left = 1.0
+	p.anchor_right = 1.0
+	p.anchor_top = 1.0
+	p.anchor_bottom = 1.0
+	p.position = pos
+	touch_root.add_child(p)
+	return {"node": p, "action": action, "style": normal, "hi": _style(Color(0.25, 0.5, 0.55, 0.85)), "finger": -1}
+
+func _touch_hit(p: Vector2) -> Dictionary:
+	for b in combat_btns:
+		if b["node"].visible and _btn_rect(b["node"]).has_point(p):
+			return b
+	for b in build_btns:
+		if b["node"].visible and _btn_rect(b["node"]).has_point(p):
+			return b
+	return {}
+
+func _btn_rect(b: Control) -> Rect2:
+	return Rect2(b.global_position, b.size)
+
+func _input(ev: InputEvent) -> void:
+	if game == null or not touch_root.visible:
+		return
+	if ev is InputEventScreenTouch:
+		var t := ev as InputEventScreenTouch
+		if t.pressed:
+			if _in_joy(t.position):
+				joy_finger = t.index
+				_joy_update(t.position)
+				get_viewport().set_input_as_handled()
+				return
+			var b := _touch_hit(t.position)
+			if not b.is_empty() and int(b["finger"]) == -1:
+				b["finger"] = t.index
+				b["node"].add_theme_stylebox_override("panel", b["hi"])
+				game.player.touch_press(String(b["action"]), true)
+				get_viewport().set_input_as_handled()
 		else:
-			joy_vec = Vector2.ZERO
-			joy_knob.position = Vector2.ZERO
+			if t.index == joy_finger:
+				joy_finger = -1
+				joy_vec = Vector2.ZERO
+				joy_knob.position = Vector2.ZERO
+			else:
+				for b in combat_btns:
+					if int(b["finger"]) == t.index:
+						b["finger"] = -1
+						b["node"].add_theme_stylebox_override("panel", b["style"])
+						game.player.touch_press(String(b["action"]), false)
+				for b in build_btns:
+					if int(b["finger"]) == t.index:
+						b["finger"] = -1
+						b["node"].add_theme_stylebox_override("panel", b["style"])
+						game.player.touch_press(String(b["action"]), false)
 	elif ev is InputEventScreenDrag:
-		_joy_update(ev.position)
+		var dr := ev as InputEventScreenDrag
+		if dr.index == joy_finger:
+			_joy_update(dr.position)
+
+func _in_joy(p: Vector2) -> bool:
+	var r := Rect2(joy_zone.global_position, joy_zone.size)
+	return r.has_point(p)
 
 func _joy_update(p: Vector2) -> void:
-	var c := joy_zone.size * 0.5
+	var c := joy_zone.global_position + joy_zone.size * 0.5
 	var v := (p - c)
 	if v.length() > 80.0:
 		v = v.normalized() * 80.0
 	joy_vec = v / 80.0
-	joy_knob.position = v
+	joy_knob.position = joy_zone.size * 0.5 + v - joy_knob.size * 0.5
 
 # ==================== API ====================
 func toast(msg: String, col: Color = Color(1, 1, 1)) -> void:

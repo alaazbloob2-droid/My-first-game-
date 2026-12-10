@@ -45,7 +45,7 @@ func brief_mission(m: Dictionary) -> void:
 	if m["kind"] == "wave":
 		var w: Dictionary = m.get("wave", {})
 		game.set_night(bool(w.get("night", false)))
-		var t := game.get_tree().create_timer(6.0)
+		var t := game.get_tree().create_timer(18.0)
 		t.timeout.connect(func():
 			if mission_active:
 				game.units.start_wave(w))

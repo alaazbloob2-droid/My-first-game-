@@ -140,6 +140,7 @@ func touch_press(action: String, pressed: bool) -> void:
 func set_building(on: bool) -> void:
 	building = on
 	aiming = false
+	game.hud.set_build_ui(on)
 	if on:
 		game.build_idx = 0
 		game.update_build_ghost(true)

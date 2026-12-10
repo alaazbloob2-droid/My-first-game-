@@ -63,11 +63,21 @@ static func _scope(parent: Node3D, pos: Vector3, big := false) -> void:
 	_part(parent, pos + Vector3(0, 0.045, 0.02), Vector3(0.02, 0.05, 0.03), Color(0.10, 0.10, 0.11))
 	_part(parent, pos + Vector3(0, 0, len * 0.5 + 0.004), Vector3(0, 0, 0.004), Color(0.15, 0.3, 0.5), true, r * 0.9)
 
+static func _hands(root: Node3D, grip: Vector3, fore: Vector3) -> void:
+	var glove := Color(0.20, 0.17, 0.14)
+	var sleeve := Color(0.30, 0.32, 0.26)
+	_part(root, grip, Vector3(0.06, 0.08, 0.08), glove)
+	_part(root, grip + Vector3(0.0, -0.06, -0.11), Vector3(0.075, 0.075, 0.17), sleeve)
+	if fore.z > -900.0:
+		_part(root, fore, Vector3(0.06, 0.075, 0.09), glove)
+		_part(root, fore + Vector3(0.0, -0.05, -0.13), Vector3(0.075, 0.075, 0.19), sleeve)
+
 static func _pistol(root: Node3D, col: Color, muzzle: Marker3D) -> void:
 	_part(root, Vector3(0, 0.02, 0.10), Vector3(0.045, 0.07, 0.30), col)
 	_part(root, Vector3(0, -0.05, 0.02), Vector3(0.04, 0.12, 0.07), col)
 	_part(root, Vector3(0, -0.01, -0.02), Vector3(0.035, 0.05, 0.06), col.darkened(0.2))
 	_part(root, Vector3(0, 0.045, 0.24), Vector3(0.012, 0.012, 0.02), Color(0.8, 0.8, 0.8))
+	_hands(root, Vector3(0, -0.06, 0.02), Vector3(0, 0, -999))
 	muzzle.position = Vector3(0, 0.025, 0.27)
 
 static func _rifle(root: Node3D, col: Color, col2: Color, stock_col: Color, muzzle: Marker3D, scale_f: float, rail: bool, smg := false) -> void:
@@ -85,6 +95,7 @@ static func _rifle(root: Node3D, col: Color, col2: Color, stock_col: Color, muzz
 		_scope(root, Vector3(0, 0.10, 0.02))
 	else:
 		_part(root, Vector3(0, 0.055, 0.20), Vector3(0.012, 0.03, 0.012), Color(0.7, 0.7, 0.7))
+	_hands(root, Vector3(0, -0.09, -0.04), Vector3(0, -0.05, 0.22 * scale_f))
 	muzzle.position = Vector3(0, 0.005, 0.30 * scale_f + 0.24)
 
 static func _lmg(root: Node3D, col: Color, muzzle: Marker3D) -> void:
@@ -95,6 +106,7 @@ static func _lmg(root: Node3D, col: Color, muzzle: Marker3D) -> void:
 	_part(root, Vector3(0, 0.005, -0.22), Vector3(0.05, 0.09, 0.16), Color(0.30, 0.33, 0.26))
 	_part(root, Vector3(0, 0.065, 0.10), Vector3(0.03, 0.02, 0.30), col.darkened(0.15))
 	_scope(root, Vector3(0, 0.11, 0.05))
+	_hands(root, Vector3(0, -0.09, -0.05), Vector3(0, -0.05, 0.34))
 	muzzle.position = Vector3(0, 0.01, 0.58)
 
 static func _sniper(root: Node3D, col: Color, muzzle: Marker3D, scale_f: float, big := false) -> void:
@@ -107,6 +119,7 @@ static func _sniper(root: Node3D, col: Color, muzzle: Marker3D, scale_f: float, 
 	if big:
 		_part(root, Vector3(0, -0.09, 0.30), Vector3(0.09, 0.05, 0.12), col.darkened(0.3))
 		_part(root, Vector3(0, 0.01, 0.72 * scale_f + 0.1), Vector3(0.05, 0.05, 0.08), col.darkened(0.4), true, 0.026)
+	_hands(root, Vector3(0, -0.09, -0.02), Vector3(0, -0.05, 0.35 * scale_f))
 	muzzle.position = Vector3(0, 0.01, 0.72 * scale_f + 0.38)
 
 static func _tube(root: Node3D, col: Color, muzzle: Marker3D, scale_f: float, rpg := false) -> void:
@@ -118,6 +131,7 @@ static func _tube(root: Node3D, col: Color, muzzle: Marker3D, scale_f: float, rp
 		_part(root, Vector3(0, 0, 0.66 * scale_f + 0.16), Vector3(0, 0, 0.2), Color(0.5, 0.2, 0.15), true, 0.04)
 	else:
 		_scope(root, Vector3(0, 0.09, 0.12))
+	_hands(root, Vector3(0, -0.10, 0.05), Vector3(0, -0.11, 0.30))
 	muzzle.position = Vector3(0, 0, 0.55 * scale_f + 0.3)
 
 static func _grenade(root: Node3D, col: Color, muzzle: Marker3D) -> void:
@@ -134,4 +148,5 @@ static func _grenade(root: Node3D, col: Color, muzzle: Marker3D) -> void:
 	mi.material_override = mat
 	root.add_child(mi)
 	_part(root, Vector3(0, 0.045, 0.05), Vector3(0.02, 0.03, 0.02), Color(0.2, 0.2, 0.2))
+	_hands(root, Vector3(0, -0.07, 0.02), Vector3(0, 0, -999))
 	muzzle.position = Vector3(0, -0.02, 0.1)
